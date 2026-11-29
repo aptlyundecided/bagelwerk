@@ -181,3 +181,52 @@ test("in tool mode, a prose answer with no reply call is a contract failure that
     assert.match(error.message, /without calling the reply tool/);
   });
 });
+
+const STRICT_SCHEMA = { type: "object", additionalProperties: false, required: ["op", "query"], properties: { op: { type: "string", enum: ["search", "read", "report"] }, query: { type: "string" } } };
+
+async function toolReplyFailure(args: unknown) {
+  let error: unknown;
+  await withDir(async (dir) => {
+    error = await executeOllamaChatNodeSession(
+      { model: "gemma4:31b", prompt: "p", outputSchema: STRICT_SCHEMA },
+      { env: {}, host: "https://ollama.com", observationRoot: dir, fetch: fakeFetch({ body: { message: { content: "", tool_calls: [{ function: { name: "reply", arguments: args } }] }, done_reason: "stop" } }) },
+    ).then(() => undefined, (caught: unknown) => caught);
+  });
+  assert(error instanceof AgentRunError);
+  return error;
+}
+
+test("on Ollama Cloud, reply tool arguments missing a required field are a contract failure", async () => {
+  const error = await toolReplyFailure({ op: "search" });
+  assert.equal(error.reason, "invalid-output");
+  assert.equal(classifyAgentFailure(error), "contract");
+  assert.match(error.message, /did not match the requested schema: missing required property "query"/);
+  assert.equal(error.rawText, '{"op":"search"}');
+});
+
+test("reply tool arguments outside an enum, or of the wrong type, are contract failures", async () => {
+  const badEnum = await toolReplyFailure({ op: "grep", query: "x" });
+  assert.equal(badEnum.failureClass, "contract");
+  assert.match(badEnum.message, /"op" must be one of "search", "read", "report"/);
+  const wrongType = await toolReplyFailure({ op: "read", query: 42 });
+  assert.equal(wrongType.reason, "invalid-output");
+  assert.match(wrongType.message, /"query" must be a string \(got integer\)/);
+});
+
+test("with format, a parsed answer that breaks the schema is a contract failure that keeps the reply", async () => {
+  const error = await failure({ body: { message: { content: '{"op":"search","query":"x","extra":1}' }, done_reason: "stop" } }, { outputSchema: STRICT_SCHEMA });
+  assert.equal(error.reason, "invalid-output");
+  assert.equal(error.failureClass, "contract");
+  assert.match(error.message, /unexpected property "extra"/);
+  assert.equal(error.rawText, '{"op":"search","query":"x","extra":1}');
+});
+
+test("reply tool arguments that match the schema are returned unchanged", async () => {
+  await withDir(async (dir) => {
+    const result = await executeOllamaChatNodeSession(
+      { model: "gemma4:31b", prompt: "p", outputSchema: STRICT_SCHEMA },
+      { env: {}, host: "https://ollama.com", observationRoot: dir, fetch: fakeFetch({ body: { message: { content: "", tool_calls: [{ function: { name: "reply", arguments: { op: "read", query: "reset" } } }] }, done_reason: "stop" } }) },
+    );
+    assert.deepEqual(result.structured, { op: "read", query: "reset" });
+  });
+});

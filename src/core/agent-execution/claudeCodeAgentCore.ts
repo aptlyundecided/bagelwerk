@@ -659,19 +659,22 @@ export async function executeClaudeCodeAgentNodeSession(
       });
     }
     if (params.outputSchema !== undefined) {
-      const read = readStructuredReply(resultText ?? "", structuredOutput);
+      const read = readStructuredReply(resultText ?? "", structuredOutput, params.outputSchema);
       if (!read.ok) {
-        const empty = !resultText?.trim() && rawText.length === 0;
+        const empty = read.stage === "parse" && !resultText?.trim() && rawText.length === 0;
+        const offered = structuredOutput !== undefined && structuredOutput !== null ? JSON.stringify(structuredOutput) : undefined;
         throw new AgentRunError({
           message: empty
             ? `Claude Code returned no answer${stopReason ? ` (${stopReason})` : ""}`
-            : `Claude Code did not return the requested structure${stopReason && stopReason !== "success" ? ` (${stopReason})` : ""}: ${read.issue}`,
+            : read.stage === "schema"
+              ? `Claude Code's reply did not match the requested schema: ${read.issue}`
+              : `Claude Code did not return the requested structure${stopReason && stopReason !== "success" ? ` (${stopReason})` : ""}: ${read.issue}`,
           harness: "claude-code",
           reason: empty ? "empty-output" : "invalid-output",
           observationDir: observation.artifactDir,
           exitCode: commandResult.exitCode,
           tokenUsage,
-          rawText: resultText ?? rawText,
+          rawText: offered ?? resultText ?? rawText,
         });
       }
       structured = read.value;
@@ -680,7 +683,8 @@ export async function executeClaudeCodeAgentNodeSession(
     const finishedDate = now();
     const finishedAt = finishedDate.toISOString();
     const durationMs = finishedDate.getTime() - startedDate.getTime();
-    const qualityStatus: NodeQualityStatus = rawText.length > 0 ? "success" : "failed";
+    // With --json-schema the answer arrives in structured_output and the assistant may write no text at all.
+    const qualityStatus: NodeQualityStatus = rawText.length > 0 || structured !== undefined ? "success" : "failed";
 
     const result: ClaudeCodeAgentNodeSessionResult = {
       provider: params.provider.trim(),

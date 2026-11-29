@@ -239,3 +239,22 @@ test("with outputSchema the final message is returned parsed, and an unreadable 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a final message that breaks the output schema is a contract failure that keeps the message", async () => {
+  const dir = await tempDir("bw-codex-schema-");
+  try {
+    const script = await fakeCodex(dir, { events: SAMPLE_EVENTS, lastMessage: '{"outcome":"shipped"}\n' });
+    const schema = { type: "object", required: ["outcome"], properties: { outcome: { type: "string", enum: ["ready_for_review", "blocked"] } } };
+    const error = await executeCodexAgentNodeSession(
+      { cwd: dir, prompt: "p", outputSchema: schema },
+      { env: { ...process.env, CODEX_PATH: script }, observationRoot: path.join(dir, "obs") },
+    ).then(() => undefined, (failure: unknown) => failure);
+    assert(error instanceof AgentRunError);
+    assert.equal(error.reason, "invalid-output");
+    assert.equal(error.failureClass, "contract");
+    assert.match(error.message, /"outcome" must be one of "ready_for_review", "blocked"/);
+    assert.equal(error.rawText, '{"outcome":"shipped"}');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

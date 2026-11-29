@@ -414,11 +414,15 @@ export async function executeCodexAgentNodeSession(
 
   let structured: unknown;
   if (!failure && params.outputSchema !== undefined) {
-    const read = readStructuredReply(rawText);
+    const read = readStructuredReply(rawText, undefined, params.outputSchema);
     if (read.ok) structured = read.value;
     else {
       failure = new AgentRunError({
-        message: rawText ? `Codex did not return the requested structure: ${read.issue}` : "Codex returned no final message",
+        message: !rawText
+          ? "Codex returned no final message"
+          : read.stage === "schema"
+            ? `Codex's reply did not match the requested schema: ${read.issue}`
+            : `Codex did not return the requested structure: ${read.issue}`,
         harness: "codex",
         reason: rawText ? "invalid-output" : "empty-output",
         observationDir: observation.artifactDir,

@@ -264,12 +264,29 @@ export async function executeOllamaChatNodeSession(
     }
     if (via === "tool") {
       if (replyArguments === undefined) throw fail("invalid-output", `Ollama answered without calling the ${REPLY_TOOL} tool`, { rawText });
-      const read = readStructuredReply(replyArguments);
-      if (!read.ok) throw fail("invalid-output", `Ollama's ${REPLY_TOOL} call was not readable: ${read.issue}`, { rawText: replyArguments });
+      // Ollama Cloud does not check tool arguments against the tool's parameters, so this check is the only one.
+      const read = readStructuredReply(replyArguments, undefined, params.outputSchema);
+      if (!read.ok) {
+        throw fail(
+          "invalid-output",
+          read.stage === "schema"
+            ? `Ollama's ${REPLY_TOOL} call did not match the requested schema: ${read.issue}`
+            : `Ollama's ${REPLY_TOOL} call was not readable: ${read.issue}`,
+          { rawText: replyArguments },
+        );
+      }
       structured = read.value;
     } else if (via === "format") {
-      const read = readStructuredReply(rawText);
-      if (!read.ok) throw fail("invalid-output", `Ollama did not return the requested structure: ${read.issue}`, { rawText });
+      const read = readStructuredReply(rawText, undefined, params.outputSchema);
+      if (!read.ok) {
+        throw fail(
+          "invalid-output",
+          read.stage === "schema"
+            ? `Ollama's reply did not match the requested schema: ${read.issue}`
+            : `Ollama did not return the requested structure: ${read.issue}`,
+          { rawText },
+        );
+      }
       structured = read.value;
     }
   } catch (error) {

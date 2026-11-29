@@ -76,14 +76,18 @@ Failures throw `AgentRunError` with `reason` (`timeout`, `aborted`, `exit`, `spa
 
 Pass `outputSchema` to the Claude Code, Codex or Ollama harness to have the provider constrain the answer, and read the parsed value from `result.structured`. Each harness sends the schema the provider's own way: Claude Code `--json-schema` (the answer comes from the `result` event's `structured_output`), Codex `--output-schema`, and Ollama `format` or a single `reply` tool (see below). Do not ask for JSON in the prompt and parse prose: that is the failure this exists to remove.
 
-`readStructuredReply(rawText, provided?)` is the shared reader. It takes the provider's parsed object when there is one, otherwise exactly one JSON value (one surrounding code fence is allowed). Prose around the JSON is rejected rather than searched, so a broken contract is visible instead of silently repaired.
+`readStructuredReply(rawText, provided?, schema?)` is the shared reader. It takes the provider's parsed object when there is one, otherwise exactly one JSON value (one surrounding code fence is allowed). Prose around the JSON is rejected rather than searched, so a broken contract is visible instead of silently repaired. A failed read says which `stage` failed: `parse` (empty, or not one JSON value) or `schema`.
+
+Every harness that takes `outputSchema` also checks the parsed value against it, because not every provider enforces the schema it is sent: Ollama Cloud's `reply` tool arguments are not checked at all. A value that breaks the schema throws `AgentRunError` with reason `invalid-output` (class `contract`), a message naming the first problem (`missing required property "op"`, `"op" must be one of "search", "read" (got "grep")`, `"limit" must be an integer (got string)`, `unexpected property "why"`), and the offending reply in `rawText`. The check is `checkAgainstJsonSchema(value, schema)` in `structuredReplySchema.ts`, a small in-repo validator for the keywords our schemas use: `type` (object, array, string, integer, number, boolean, null, or a list), `required`, `enum`, `const`, `properties`, `items`, `additionalProperties` (`false` or a schema), and `anyOf` / `oneOf` / `allOf`. Other keywords (`minLength`, `format`, `$ref`, …) are ignored, so an unsupported schema is checked less strictly but never rejected wrongly.
+
+With Claude Code the answer can arrive only in `structured_output`, with no assistant text; such a run is a `success` even though `rawText` is empty.
 
 Every failed call carries a `failureClass`, written to `failure.json` and `summary.json`:
 
 | Class | Meaning | Reasons |
 |---|---|---|
 | `transport` | The call failed before the model's judgement could be seen | `timeout`, `aborted`, `exit`, `spawn`, `http`, `empty-output`, `truncated` |
-| `contract` | A reply came back but could not be read as the requested structure | `invalid-output` |
+| `contract` | A reply came back but could not be read as the requested structure, or did not match the requested schema | `invalid-output` |
 | `node` | The reply was readable and the Node's own check rejected it | any error that is not an `AgentRunError` |
 
 `classifyAgentFailure(error)` returns the class for anything a Node catches. Only `node` failures say anything about the model's reasoning, so report transport and contract counts first when you compare models or prompts. This classifies single model calls; it is not a Flow recovery taxonomy, which `flow-runner/intent-contracts.md` still leaves out.

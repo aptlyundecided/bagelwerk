@@ -177,7 +177,8 @@ async function runStructured(events: ClaudeCodeStreamEvent[]) {
     ).then((value) => ({ value }), (error: unknown) => ({ error }));
     const observationDir = "value" in outcome ? outcome.value.observationDir : (outcome.error as { observationDir?: string }).observationDir;
     const failure = observationDir && "error" in outcome ? JSON.parse(await readFile(path.join(observationDir, "failure.json"), "utf8")) as Record<string, unknown> : undefined;
-    return { ...outcome, args, failure };
+    const summary = observationDir ? JSON.parse(await readFile(path.join(observationDir, "summary.json"), "utf8")) as Record<string, unknown> : undefined;
+    return { ...outcome, args, failure, summary };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -207,4 +208,32 @@ test("a structured run with no answer at all is a transport failure", async () =
   const error = run.error as { reason?: string; failureClass?: string };
   assert.equal(error.reason, "empty-output");
   assert.equal(error.failureClass, "transport");
+});
+
+test("a structured run whose only answer is structured_output (no assistant text) is a success", async () => {
+  const run = await runStructured([{ type: "result", subtype: "success", is_error: false, num_turns: 1, result: "", structured_output: { op: "report" } } as ClaudeCodeStreamEvent]);
+  assert("value" in run);
+  assert.equal(run.value.rawText, "");
+  assert.deepEqual(run.value.structured, { op: "report" });
+  assert.equal(run.summary?.executionStatus, "completed");
+  assert.equal(run.summary?.qualityStatus, "success");
+});
+
+test("a structured_output that breaks the schema is a contract failure naming the first problem", async () => {
+  const run = await runStructured(structuredEvents({ result: "", structured_output: { action: "search" } }));
+  assert("error" in run);
+  const error = run.error as { reason?: string; failureClass?: string; rawText?: string; message: string };
+  assert.equal(error.reason, "invalid-output");
+  assert.equal(error.failureClass, "contract");
+  assert.match(error.message, /missing required property "op"/);
+  assert.equal(error.rawText, '{"action":"search"}');
+  assert.equal(run.failure?.failureClass, "contract");
+});
+
+test("a structured_output with the wrong type for a field is a contract failure", async () => {
+  const run = await runStructured(structuredEvents({ result: "", structured_output: { op: 7 } }));
+  assert("error" in run);
+  const error = run.error as { reason?: string; message: string };
+  assert.equal(error.reason, "invalid-output");
+  assert.match(error.message, /"op" must be a string \(got integer\)/);
 });
