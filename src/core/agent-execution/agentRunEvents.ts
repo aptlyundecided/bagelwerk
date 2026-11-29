@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
+import { checkAgainstJsonSchema } from "./structuredReplySchema";
+
 /**
  * Harness-neutral observability vocabulary for one agent run.
  *
@@ -127,7 +129,8 @@ export type AgentRunErrorReason =
  *
  * - `transport`: the call itself failed — the CLI or API errored, timed out, was cancelled,
  *   returned nothing, or was cut off by its token limit. The model's judgement was never seen.
- * - `contract`: a reply came back but could not be read as the requested structure.
+ * - `contract`: a reply came back but could not be read as the requested structure, or did not
+ *   match the requested schema.
  * - `node`: the reply was readable and the Node's own check rejected it.
  *
  * Only `node` failures say anything about the model's reasoning. Report the other two first.
@@ -288,7 +291,10 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
   });
 }
 
-export type StructuredReplyRead = { ok: true; value: unknown } | { ok: false; issue: string };
+export type StructuredReplyRead =
+  | { ok: true; value: unknown }
+  /** `parse`: the reply was empty or not one JSON value. `schema`: it parsed but broke the requested schema. */
+  | { ok: false; issue: string; stage: "parse" | "schema" };
 
 /**
  * Reads a reply that a provider was asked to constrain to a JSON Schema.
@@ -296,18 +302,30 @@ export type StructuredReplyRead = { ok: true; value: unknown } | { ok: false; is
  * Prefers the provider's own parsed object (`provided`). Otherwise the text must be one JSON
  * value, optionally inside a single code fence. Prose around the JSON is a contract failure,
  * not something to dig through: with the schema passed to the provider it should never happen,
- * and when it does the caller needs to see it. Schema conformance is the provider's job;
- * validate the value against Node rules after this returns.
+ * and when it does the caller needs to see it.
+ *
+ * When `schema` is given the value is also checked against it (`checkAgainstJsonSchema`), because
+ * not every provider enforces the schema it was sent: Ollama Cloud's `reply` tool arguments are
+ * unchecked. The issue names the first problem, for example `missing required property "op"`.
+ * Validate the value against Node rules after this returns.
  */
-export function readStructuredReply(rawText: string, provided?: unknown): StructuredReplyRead {
-  if (provided !== undefined && provided !== null) return { ok: true, value: provided };
-  const text = rawText.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?\s*```$/, "$1").trim();
-  if (!text) return { ok: false, issue: "the reply was empty" };
-  try {
-    return { ok: true, value: JSON.parse(text) };
-  } catch (error) {
-    return { ok: false, issue: `the reply was not one JSON value (${error instanceof Error ? error.message : String(error)})` };
+export function readStructuredReply(rawText: string, provided?: unknown, schema?: unknown): StructuredReplyRead {
+  let value: unknown;
+  if (provided !== undefined && provided !== null) value = provided;
+  else {
+    const text = rawText.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?\s*```$/, "$1").trim();
+    if (!text) return { ok: false, issue: "the reply was empty", stage: "parse" };
+    try {
+      value = JSON.parse(text);
+    } catch (error) {
+      return { ok: false, issue: `the reply was not one JSON value (${error instanceof Error ? error.message : String(error)})`, stage: "parse" };
+    }
   }
+  if (schema !== undefined) {
+    const issue = checkAgainstJsonSchema(value, schema);
+    if (issue) return { ok: false, issue, stage: "schema" };
+  }
+  return { ok: true, value };
 }
 
 /** Builds the per-run event recorder: stamps seq/at/harness and fans out to sinks without letting a sink break the run. */

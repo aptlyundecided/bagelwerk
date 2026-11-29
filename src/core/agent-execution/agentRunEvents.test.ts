@@ -29,5 +29,14 @@ test("readStructuredReply rejects prose around JSON and empty replies instead of
   assert.equal(prose.ok, false);
   const trailing = readStructuredReply('{"op":"report"}\n\nBased on my investigation...');
   assert.equal(trailing.ok, false);
-  assert.deepEqual(readStructuredReply("  "), { ok: false, issue: "the reply was empty" });
+  assert.deepEqual(readStructuredReply("  "), { ok: false, issue: "the reply was empty", stage: "parse" });
+});
+
+const OP_SCHEMA = { type: "object", required: ["op"], properties: { op: { type: "string", enum: ["search", "read"] } } };
+
+test("readStructuredReply checks the value against the schema when one is given", () => {
+  assert.deepEqual(readStructuredReply('{"op":"read"}', undefined, OP_SCHEMA), { ok: true, value: { op: "read" } });
+  assert.deepEqual(readStructuredReply("", { note: "x" }, OP_SCHEMA), { ok: false, issue: 'missing required property "op"', stage: "schema" });
+  assert.deepEqual(readStructuredReply('{"op":"grep"}', undefined, OP_SCHEMA), { ok: false, issue: '"op" must be one of "search", "read" (got "grep")', stage: "schema" });
+  assert.equal((readStructuredReply("not json", undefined, OP_SCHEMA) as { stage?: string }).stage, "parse");
 });
