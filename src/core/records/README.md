@@ -63,7 +63,7 @@ The store decides which run is accepted; `accepted/` directories are a materiali
 
 Restores are written to a staging directory and swapped in (old → trash → new; put back on failure) under a per-directory lock, so an interrupted restore never loses the existing surface.
 
-**Resetting:** deleting `accepted/` is no longer enough, because the store restores it. Use `records unaccept --artifact-root DIR --session ID [--node PATH]`, which withdraws the acceptance and removes the directory. `records materialize … [--force]` rebuilds surfaces by hand.
+**Resetting:** deleting `accepted/` is no longer enough, because the store restores it. Use `records unaccept --artifact-root DIR --session ID [--node PATH]`, which withdraws the acceptance and removes the directory. From code, use `withdrawFlowRunnerAcceptances` or `withdrawExternalNodeAcceptance` (`src/core/flow-runner/flow-runner-core/resume/about.md`). `records materialize … [--force]` rebuilds surfaces by hand.
 
 Text artifacts up to 1 MB are stored inline (exact bytes, checked by sha256) so they can be restored even if the run directory is gone. Larger or binary artifacts are stored by path and sha256 and restored from the run directory or the accepted copy.
 
