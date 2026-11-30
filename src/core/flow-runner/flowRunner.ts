@@ -1,7 +1,16 @@
 import path from "node:path";
-import { runFlowRunnerFlow, runFlowRunnerNode } from "./flowRunnerCore";
+import { resolveFlowRunnerBinding, runFlowRunnerFlow, runFlowRunnerNode } from "./flowRunnerCore";
+import { flowRunnerDependentNodePaths, withdrawFlowRunnerAcceptances } from "./flow-runner-core/resume/withdraw";
 import type { FlowRunnerRunTreeNode } from "./runRecords";
-import type { ExternalFlowBinding, RunExternalFlowParams, RunExternalFlowResult, RunExternalNodeParams, RunExternalNodeResult } from "./types";
+import type {
+  ExternalFlowBinding,
+  RunExternalFlowParams,
+  RunExternalFlowResult,
+  RunExternalNodeParams,
+  RunExternalNodeResult,
+  WithdrawExternalNodeAcceptanceParams,
+  WithdrawExternalNodeAcceptanceResult,
+} from "./types";
 import { externalFlowCatalogEntryFromResolved, importExternalFlowBinding, listExternalFlows, resolveExternalFlowById, sanitizeFlowRunnerPathPart } from "./flowConfig";
 
 type FailedFlowSummaryNode = Pick<FlowRunnerRunTreeNode, "qualifiedNodePath" | "status" | "note" | "runDir" | "latestDir">;
@@ -172,6 +181,23 @@ export async function runExternalNode<TInput = Record<string, unknown>>(params: 
   });
 
   return { catalogEntry, run };
+}
+
+/**
+ * Withdraw a Node's accepted result, those of the Nodes downstream of it, or both, so an accepted-only resume
+ * runs them again. Use "dependents" before running a Node again: what came after it was made from its old result.
+ */
+export async function withdrawExternalNodeAcceptance(params: WithdrawExternalNodeAcceptanceParams): Promise<WithdrawExternalNodeAcceptanceResult> {
+  const cwd = path.resolve(params.cwd ?? process.cwd());
+  const { entry, binding, catalogEntry } = await loadExternalFlowForRun({ cwd, flowId: params.flowId });
+  const resolvedFlow = resolveFlowRunnerBinding(binding);
+  const dependents = params.include === "node" ? [] : flowRunnerDependentNodePaths(resolvedFlow, params.qualifiedNodePath);
+  const { withdrawn } = await withdrawFlowRunnerAcceptances({
+    artifactRoot: params.artifactRoot ?? defaultArtifactRoot({ cwd, namespace: entry.namespace, workspaceName: catalogEntry.workspaceName, flowId: entry.qualifiedId }),
+    sessionId: params.sessionId,
+    nodePaths: params.include === "dependents" ? dependents : [params.qualifiedNodePath, ...dependents],
+  });
+  return { catalogEntry, withdrawn };
 }
 
 export function externalFlowRunSummary(result: RunExternalFlowResult<any>) {

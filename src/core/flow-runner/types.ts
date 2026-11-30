@@ -107,6 +107,22 @@ export type RunExternalNodeParams<TInput = FlowRunnerInput> = RunExternalFlowPar
   qualifiedNodePath: string;
 };
 
+export type WithdrawExternalNodeAcceptanceParams = {
+  cwd?: string;
+  flowId: string;
+  sessionId: string;
+  artifactRoot?: string;
+  qualifiedNodePath: string;
+  /** Which accepted results to withdraw: the Node's own, those of every Node downstream of it, or both. */
+  include: "node" | "dependents" | "node-and-dependents";
+};
+
+export type WithdrawExternalNodeAcceptanceResult = {
+  catalogEntry: ExternalFlowCatalogEntry;
+  /** The Nodes that had an accepted result before the call, in resolved-graph order. */
+  withdrawn: string[];
+};
+
 export type RunExternalFlowResult<TInput = FlowRunnerInput> = {
   catalogEntry: ExternalFlowCatalogEntry;
   run: FlowRunnerFlowRunResult<TInput>;

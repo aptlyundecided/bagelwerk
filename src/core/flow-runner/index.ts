@@ -72,7 +72,14 @@ export {
   parseJsonInput,
   runExternalFlow,
   runExternalNode,
+  withdrawExternalNodeAcceptance,
 } from "./flowRunner";
+export {
+  flowRunnerDependentNodePaths,
+  withdrawFlowRunnerAcceptances,
+  type WithdrawFlowRunnerAcceptancesParams,
+  type WithdrawFlowRunnerAcceptancesResult,
+} from "./flow-runner-core/resume/withdraw";
 export {
   createFlowRunnerNodeExecutionInput,
   type FlowRunnerNodeExecutionInput,
@@ -122,4 +129,6 @@ export type {
   RunExternalFlowResult,
   RunExternalNodeParams,
   RunExternalNodeResult,
+  WithdrawExternalNodeAcceptanceParams,
+  WithdrawExternalNodeAcceptanceResult,
 } from "./types";
