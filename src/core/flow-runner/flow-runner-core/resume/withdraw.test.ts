@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { configureRecords, flushRecords, openPgliteExecutor, RecordStore } from "../../../records";
+import { listExternalFlows, runExternalFlow, runExternalNode, withdrawExternalNodeAcceptance } from "../../flowRunner";
 import { resolveFlowRunnerBinding, runFlowRunnerFlow } from "../../flowRunnerCore";
 import { flowRunnerAcceptedDir, flowRunnerFileExists } from "../../runRecords";
 import { flowRunnerDependentNodePaths, withdrawFlowRunnerAcceptances } from "./withdraw";
@@ -96,6 +97,76 @@ test("with the Record Store on, withdrawing beta's dependents makes a resume run
   // Withdrawing again finds nothing more to withdraw for a Node with no accepted result.
   await withdrawFlowRunnerAcceptances({ artifactRoot, sessionId: "s1", nodePaths: ["chain.gamma"] });
   assert.deepEqual((await withdrawFlowRunnerAcceptances({ artifactRoot, sessionId: "s1", nodePaths: ["chain.gamma"] })).withdrawn, []);
+});
+
+// An external Flow is re-namespaced, so its qualified paths ("<namespace>:chain.beta") differ from its
+// nodeIds ("chain.beta") and every Node is accepted twice: under its path and under its nodeId.
+async function externalChainRepo(): Promise<string> {
+  const root = await mkdtemp(path.join(os.tmpdir(), "withdraw-external-"));
+  await writeFile(path.join(root, "flow.config.json"), JSON.stringify({ schemaVersion: 1, flows: [{ id: "chain", module: "./chain.mjs", label: "Chain" }] }), "utf8");
+  await writeFile(path.join(root, "chain.mjs"), `import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+const names = ["alpha", "beta", "gamma"];
+const entries = names.map((name) => ({
+  nodeType: "chain." + name,
+  validateParams: (value) => value ?? {},
+  execute: async ({ working }) => {
+    const upstream = working.input.runtime.preflight.dependencies[0];
+    const before = upstream ? await readFile(upstream.acceptedPath, "utf8") : "";
+    const filePath = path.join(working.input.runtime.record.runDir, name + ".md");
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(filePath, before + name + "\\n", "utf8");
+    return { status: "completed", note: name, payload: { artifactFiles: [{ key: name + ".md", label: name, path: filePath, relativePath: name + ".md" }] } };
+  },
+  describeArtifacts: () => ({ outputs: [{ key: name + ".md", label: name, relativePath: name + ".md", kind: "report" }] }),
+  collectArtifacts: ({ payload }) => payload?.artifactFiles ?? [],
+}));
+export default {
+  label: "Chain",
+  workspaceName: "withdraw-chain",
+  flow: {
+    flowId: "chain", name: "Chain", createdAt: "2026-11-30", updatedAt: "2026-11-30", initial: "alpha",
+    nodes: {
+      alpha: { nodeId: "chain.alpha" },
+      beta: { nodeId: "chain.beta", acceptedArtifacts: [{ from: "alpha", relativePath: "alpha.md" }] },
+      gamma: { nodeId: "chain.gamma", acceptedArtifacts: [{ from: "beta", relativePath: "beta.md" }] },
+    },
+    edges: [{ from: "alpha", to: "beta", on: "completed" }, { from: "beta", to: "gamma", on: "completed" }],
+  },
+  configuredNodes: names.map((name) => ({ nodeId: "chain." + name, nodeType: "chain." + name, name, description: name, createdAt: "2026-11-30", updatedAt: "2026-11-30", params: {} })),
+  nodeRegistry: { get: (type) => entries.find((entry) => entry.nodeType === type), list: () => entries },
+};
+`, "utf8");
+  return root;
+}
+
+test("withdrawExternalNodeAcceptance with records off removes the nodeId copies too, so preflight cannot fall back to them", async () => {
+  await configureRecords(null);
+  try {
+    const root = await externalChainRepo();
+    const [flow] = await listExternalFlows(root);
+    assert.ok(flow);
+    const artifactRoot = path.join(root, ".artifacts");
+    const common = { cwd: root, flowId: flow.id, sessionId: "s1", artifactRoot };
+    const pathOf = (name: string) => `${flow.id}.${name}`;
+    assert.equal((await runExternalFlow({ ...common, input: {} })).run.runTree.status, "completed");
+    assert.ok(await flowRunnerFileExists(path.join(flowRunnerAcceptedDir(artifactRoot, "s1", "chain.beta"), "accepted-selection.json")), "beta has a nodeId copy");
+
+    await assert.rejects(withdrawExternalNodeAcceptance({ ...common, qualifiedNodePath: pathOf("missing"), include: "node" }), /Unknown Flow Runner Node path/);
+
+    const { withdrawn } = await withdrawExternalNodeAcceptance({ ...common, qualifiedNodePath: pathOf("beta"), include: "node-and-dependents" });
+    assert.deepEqual(withdrawn, [pathOf("beta"), pathOf("gamma")]);
+    for (const nodePath of [pathOf("beta"), "chain.beta", pathOf("gamma"), "chain.gamma"]) {
+      assert.equal(await flowRunnerFileExists(flowRunnerAcceptedDir(artifactRoot, "s1", nodePath)), false, `${nodePath} accepted/ removed`);
+    }
+    assert.ok(await flowRunnerFileExists(path.join(flowRunnerAcceptedDir(artifactRoot, "s1", "chain.alpha"), "accepted-selection.json")), "alpha untouched");
+
+    // gamma alone cannot read beta's withdrawn result, under either name.
+    const gamma = await runExternalNode({ ...common, input: {}, qualifiedNodePath: pathOf("gamma") });
+    assert.equal(gamma.run.preflight.ok, false);
+  } finally {
+    await configureRecords(undefined);
+  }
 });
 
 test("with the Record Store off, withdrawing removes accepted/ and a resume runs the Node again", async () => {

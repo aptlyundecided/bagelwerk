@@ -1,9 +1,9 @@
-import { rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { flushRecords, getRecordStore, recordsEnabled } from "../../../records/mirror/recordsMirror";
 import type { RecordStore } from "../../../records/store/recordStore";
-import { flowRunnerAcceptedDir, flowRunnerFileExists } from "../../runRecords";
+import { flowRunnerAcceptedDir, flowRunnerFileExists, flowRunnerSessionRoot } from "../../runRecords";
 import type { FlowRunnerResolvedFlow } from "../api/contracts";
 
 /**
@@ -84,14 +84,37 @@ export async function withdrawFlowRunnerAcceptances(params: WithdrawFlowRunnerAc
   if (store) await flushRecords();
 
   const current = store ? await store.listCurrentAcceptances(artifactRoot, params.sessionId) : [];
+  const aliasDirs = await acceptedAliasDirs(artifactRoot, params.sessionId);
   const withdrawn: string[] = [];
   for (const nodePath of params.nodePaths) {
     const acceptances = current.filter((acceptance) => acceptance.node_path === nodePath || acceptance.alias_for === nodePath);
-    const dirs = new Set([nodePath, ...acceptances.map((acceptance) => acceptance.node_path)].map((part) => flowRunnerAcceptedDir(artifactRoot, params.sessionId, part)));
+    const dirs = new Set([
+      ...[nodePath, ...acceptances.map((acceptance) => acceptance.node_path)].map((part) => flowRunnerAcceptedDir(artifactRoot, params.sessionId, part)),
+      ...(aliasDirs.get(nodePath) ?? []),
+    ]);
     const hadFiles = (await Promise.all([...dirs].map((dir) => flowRunnerFileExists(path.join(dir, "accepted-selection.json"))))).some(Boolean);
     if (store) await store.apply(store.unacceptStatements(artifactRoot, params.sessionId, nodePath));
     for (const dir of dirs) await rm(dir, { recursive: true, force: true });
     if (hadFiles || acceptances.length > 0) withdrawn.push(nodePath);
   }
   return { withdrawn };
+}
+
+/**
+ * The nodeId copies of accepted/ in a session, by the qualified path they stand in for. A Node whose nodeId
+ * differs from its path is accepted twice, and preflight falls back to the nodeId copy, so withdrawing must
+ * remove it too. Read from the files, because with records off the store cannot say where they are.
+ */
+async function acceptedAliasDirs(artifactRoot: string, sessionId: string): Promise<Map<string, string[]>> {
+  const nodesDir = path.join(flowRunnerSessionRoot(artifactRoot, sessionId), "nodes");
+  const byPath = new Map<string, string[]>();
+  const entries = await readdir(nodesDir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const acceptedDir = path.join(nodesDir, entry.name, "accepted");
+    const selection = await readFile(path.join(acceptedDir, "accepted-selection.json"), "utf8").then((text) => JSON.parse(text) as { aliasForQualifiedNodePath?: unknown }, () => undefined);
+    const aliasFor = selection?.aliasForQualifiedNodePath;
+    if (typeof aliasFor === "string") byPath.set(aliasFor, [...(byPath.get(aliasFor) ?? []), acceptedDir]);
+  }
+  return byPath;
 }

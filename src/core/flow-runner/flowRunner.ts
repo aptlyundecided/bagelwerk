@@ -191,11 +191,14 @@ export async function withdrawExternalNodeAcceptance(params: WithdrawExternalNod
   const cwd = path.resolve(params.cwd ?? process.cwd());
   const { entry, binding, catalogEntry } = await loadExternalFlowForRun({ cwd, flowId: params.flowId });
   const resolvedFlow = resolveFlowRunnerBinding(binding);
-  const dependents = params.include === "node" ? [] : flowRunnerDependentNodePaths(resolvedFlow, params.qualifiedNodePath);
+  // Throws on an unknown path whichever include is asked for, so a typo is not read as "nothing to withdraw".
+  const dependents = new Set(flowRunnerDependentNodePaths(resolvedFlow, params.qualifiedNodePath));
+  if (params.include === "node") dependents.clear();
+  if (params.include !== "dependents") dependents.add(params.qualifiedNodePath);
   const { withdrawn } = await withdrawFlowRunnerAcceptances({
     artifactRoot: params.artifactRoot ?? defaultArtifactRoot({ cwd, namespace: entry.namespace, workspaceName: catalogEntry.workspaceName, flowId: entry.qualifiedId }),
     sessionId: params.sessionId,
-    nodePaths: params.include === "dependents" ? dependents : [params.qualifiedNodePath, ...dependents],
+    nodePaths: Object.keys(resolvedFlow.resolved.nodesByPath).filter((nodePath) => dependents.has(nodePath)),
   });
   return { catalogEntry, withdrawn };
 }
