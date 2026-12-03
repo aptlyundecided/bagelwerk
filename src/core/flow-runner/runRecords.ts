@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ExecutionPolicy, ExecutionPolicySource } from "../flows/config";
@@ -99,6 +99,8 @@ export type FlowRunnerFlowRunRecord = {
 };
 
 export type FlowRunnerRunTreeNode = {
+  /** Launch identity of the actual visit (absent on skipped nodes and older trees). */
+  launchedAt?: string;
   qualifiedNodePath: string;
   nodeId: string;
   status: FlowRunnerNodeStatus;
@@ -175,9 +177,25 @@ async function nextRunDir(root: string): Promise<string> {
   } catch {
     max = 0;
   }
-  const next = max + 1;
-  await writeFile(path.join(runsRoot, ".counter"), `${next}\n`, "utf8");
-  return path.join(runsRoot, `run-${String(next).padStart(3, "0")}`);
+  // The counter is a hint, not a reservation. Never reuse a retained directory if two
+  // callers see the same counter, or if the counter was lost but the records remain.
+  for (let next = Number.isSafeInteger(max) && max >= 0 ? max + 1 : 1; Number.isSafeInteger(next); next++) {
+    const dir = path.join(runsRoot, `run-${String(next).padStart(3, "0")}`);
+    try {
+      await mkdir(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    try {
+      await writeFile(path.join(runsRoot, ".counter"), `${next}\n`, "utf8");
+    } catch (error) {
+      await rmdir(dir); // Release only our still-empty reservation.
+      throw error;
+    }
+    return dir;
+  }
+  throw new Error("Flow Runner exhausted run directory numbers");
 }
 
 export async function beginFlowRunnerNodeRun(params: {
@@ -190,7 +208,6 @@ export async function beginFlowRunnerNodeRun(params: {
   const runDir = await nextRunDir(nodeRoot);
   const latestDir = flowRunnerLatestDir(params.artifactRoot, params.sessionId, params.qualifiedNodePath);
   const acceptedDir = flowRunnerAcceptedDir(params.artifactRoot, params.sessionId, params.qualifiedNodePath);
-  await mkdir(runDir, { recursive: true });
   await rm(latestDir, { recursive: true, force: true });
   await mkdir(latestDir, { recursive: true });
   recordNodeRunBegun({ artifactRoot: params.artifactRoot, record: { sessionId: params.sessionId, flowId: params.flowId, qualifiedNodePath: params.qualifiedNodePath, runDir } });
@@ -218,7 +235,6 @@ export async function beginFlowRunnerFlowRun(params: {
   const flowRoot = flowRunnerFlowRoot(params.artifactRoot, params.sessionId);
   const runDir = await nextRunDir(flowRoot);
   const latestDir = flowRunnerFlowLatestDir(params.artifactRoot, params.sessionId);
-  await mkdir(runDir, { recursive: true });
   await rm(latestDir, { recursive: true, force: true });
   await mkdir(latestDir, { recursive: true });
   recordFlowRunBegun({ artifactRoot: params.artifactRoot, sessionId: params.sessionId, flowId: params.flowId, runDir });
@@ -230,6 +246,20 @@ export async function beginFlowRunnerFlowRun(params: {
     runTreePath: path.join(runDir, "run-tree.json"),
     eventsPath: path.join(runDir, "events.json"),
   };
+}
+
+// Reject aliases conservatively so retained outputs are unambiguous on the recording volume.
+// This is a comparison key, never a filesystem locator.
+export function retainedDestinationIdentity(runDir: string, relativePath: string): string {
+  return path.join(runDir, relativePath).split(path.sep).map(part => part.replace(/[ .]+$/g, "")).join(path.sep).toUpperCase().normalize("NFC");
+}
+
+export function assertDistinctRetainedDestination(runDir: string, previous: FlowRunnerArtifactEvent[], next: FlowRunnerArtifactEvent): void {
+  if (!next.exists) return;
+  const destination = retainedDestinationIdentity(runDir, next.relativePath);
+  if (previous.some(event => event.exists && retainedDestinationIdentity(runDir, event.relativePath) === destination)) {
+    throw new Error(`Ambiguous output destination: ${next.relativePath}`);
+  }
 }
 
 export async function copyFlowRunnerArtifactToSurface(sourcePath: string, surfaceRoot: string, relativePath: string): Promise<string> {

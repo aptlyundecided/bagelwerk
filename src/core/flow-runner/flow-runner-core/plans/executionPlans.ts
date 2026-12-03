@@ -14,7 +14,7 @@ import type { FlowRunnerFlowRunResult, FlowRunnerNodeRunResult, RunResolvedFlowR
 export async function runResolvedFlowRunnerFlow<TInput>(params: RunResolvedFlowRunnerParams<TInput>): Promise<FlowRunnerFlowRunResult<TInput>> {
   const plan = params.executionPlan ?? { kind: "whole-flow" };
   const mode = plan.kind === "prefix" ? "prefix" : plan.kind === "lanes" ? "lanes" : "whole-flow";
-  const artifactRoot = params.artifactRoot ?? defaultFlowRunnerArtifactRoot({ flowId: params.resolvedFlow.resolved.rootFlowId });
+  const artifactRoot = path.resolve(params.artifactRoot ?? defaultFlowRunnerArtifactRoot({ flowId: params.resolvedFlow.resolved.rootFlowId }));
   const record = await beginFlowRunnerFlowRun({ artifactRoot, sessionId: params.sessionId, flowId: params.resolvedFlow.resolved.rootFlowId });
   const startedAt = new Date().toISOString();
   const events: FlowRunnerEvent[] = [];

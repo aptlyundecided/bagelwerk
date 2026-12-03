@@ -4,6 +4,7 @@ import type { FlowRunnerNodeRunResult, FlowRunnerResolvedFlow } from "../api/con
 export function nodeTreeRecord<TInput>(run: FlowRunnerNodeRunResult<TInput>): FlowRunnerRunTreeNode {
   const output = run.runResult.working.outputsByNodeId[run.launchSnapshot.nodeId];
   return {
+    launchedAt: run.launchSnapshot.launchedAt,
     qualifiedNodePath: run.launchSnapshot.qualifiedNodePath,
     nodeId: run.launchSnapshot.nodeId,
     status: output?.status ?? "unknown",

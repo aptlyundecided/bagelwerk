@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { records, runFlowRunnerFlow, runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess } from "@aptlyundecided/bagelwerk";
+import { records, runFlowRunnerFlow, runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess, executionReferenceFromRun, readExecutionOutput, ExecutionOutputMissingError } from "@aptlyundecided/bagelwerk";
 import { readAcceptedArtifactText, resolveRunDir, writeArtifactFile } from "@aptlyundecided/bagelwerk/runtime";
 
 process.env.BAGELWERK_RECORDS = "off";
@@ -73,4 +73,8 @@ const artifactRoot = await mkdtemp(path.join(os.tmpdir(), "bagelwerk-package-fix
 
 const result = await runFlowRunnerFlow({ flow, configuredNodes, nodeRegistry, input: {}, sessionId: "fixture", artifactRoot });
 assert.equal(result.runTree.status, "completed");
+const execution = executionReferenceFromRun(result);
+const output = (artifact) => readExecutionOutput({ execution, qualifiedNodePath: "fixture.beta", artifact });
+assert.equal((await output("beta.md")).toString(), "Beta read: Alpha wrote this.\n");
+await assert.rejects(output("not-emitted"), ExecutionOutputMissingError);
 console.log(`package fixture flow completed in ${artifactRoot}`);

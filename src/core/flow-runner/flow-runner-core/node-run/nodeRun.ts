@@ -6,6 +6,7 @@ import { createNodeRunner } from "../../../nodes/runner";
 import type { FlowRunnerEvent } from "../../events";
 import {
   acceptFlowRunnerNodeRun,
+  assertDistinctRetainedDestination,
   beginFlowRunnerNodeRun,
   copyFlowRunnerArtifactToSurface,
   defaultFlowRunnerArtifactRoot,
@@ -33,7 +34,7 @@ export async function runFlowRunnerNode<TInput>(params: RunFlowRunnerNodeParams<
     nodeRegistry: params.nodeRegistry,
     ...(executionPolicyOverlay ? { executionPolicyOverlay } : {}),
   });
-  const artifactRoot = params.artifactRoot ?? defaultFlowRunnerArtifactRoot({ flowId: resolvedFlow.resolved.rootFlowId });
+  const artifactRoot = path.resolve(params.artifactRoot ?? defaultFlowRunnerArtifactRoot({ flowId: resolvedFlow.resolved.rootFlowId }));
   const target = resolvedFlow.resolved.nodesByPath[params.qualifiedNodePath];
   if (!target) throw new Error(`Unknown Flow Runner Node path: ${params.qualifiedNodePath}`);
   const entry = requireNodeTypeEntry(params.nodeRegistry, target.node.nodeType);
@@ -278,6 +279,7 @@ async function observeNodeArtifacts<TInput>(args: {
       exists,
       observedAt: new Date().toISOString(),
     };
+    assertDistinctRetainedDestination(args.record.runDir, artifactEvents, artifactEvent);
     artifactEvents.push(artifactEvent);
     emitFlowRunnerEvent({
       events: args.events,
@@ -307,7 +309,8 @@ async function observeNodeArtifacts<TInput>(args: {
 
 export function artifactExistenceFromExpected(expectedArtifacts: Array<{ key: string; label: string; relativePath: string; required?: boolean }>, artifactEvents: FlowRunnerArtifactEvent[]): FlowRunnerArtifactExistenceVerdict[] {
   return expectedArtifacts.map((artifact) => {
-    const found = artifactEvents.find((event) => event.key === artifact.key || event.relativePath === artifact.relativePath);
+    const matches = artifactEvents.filter((event) => event.key === artifact.key || event.relativePath === artifact.relativePath);
+    const found = matches.find((event) => event.exists) ?? matches[0];
     return {
       key: artifact.key,
       label: artifact.label,
