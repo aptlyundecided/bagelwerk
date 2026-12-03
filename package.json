@@ -1,6 +1,6 @@
 {
   "name": "@aptlyundecided/bagelwerk",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "Agent workflow engine for developers. Personal tooling for Plan Goblin; unsupported.",
   "repository": {
     "type": "git",
