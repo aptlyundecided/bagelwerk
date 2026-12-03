@@ -11,6 +11,7 @@ export { migrateRecords, type MigrationOutcome } from "./schema/migrate";
 export { RECORDS_MIGRATIONS } from "./schema/migrations";
 export * from "./store/recordStore";
 export { SEARCH_SOURCE_KINDS, type SearchSourceKind } from "./store/searchDocs";
+export { redactText, redactJson } from "./store/text";
 export type { RecordSearchHit, RecordSearchMode, RecordSearchQuery } from "./store/search";
 export { startRecordsServer, readServerAdvert, type RecordsServer, type RecordsServerAdvert } from "./server/recordsServer";
 export {

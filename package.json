@@ -1,14 +1,44 @@
 {
-  "name": "bagelwerk",
-  "version": "0.4.4",
-  "private": true,
-  "description": "Agent workflow engine for developers.",
+  "name": "@aptlyundecided/bagelwerk",
+  "version": "0.4.5",
+  "description": "Agent workflow engine for developers. Personal tooling for Plan Goblin; unsupported.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aptlyundecided/bagelwerk.git"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/core/nodes/generic/runtimeAccess.d.ts",
+      "default": "./dist/core/nodes/generic/runtimeAccess.js"
+    },
+    "./flow-runner-cli": "./dist/tools/flow-runner/flowRunnerCli.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "bagelwerk-flow-runner": "dist/tools/flow-runner/flowRunnerCli.js"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/copy-runtime-assets.mjs",
+    "build:clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm run build",
     "prepare": "npm run build",
+    "prepack": "npm run build:clean",
+    "package:check": "node scripts/package-check/run.mjs",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "skills:sync": "tsx src/tools/skill-surface-parity/skillSurfaceParityCli.ts",

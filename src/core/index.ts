@@ -15,6 +15,7 @@ export {
   classifyAgentFailure,
   failureClassForReason,
   readStructuredReply,
+  runJsonlProcess,
 } from "./agent-execution";
 export type {
   AgentFailureClass,

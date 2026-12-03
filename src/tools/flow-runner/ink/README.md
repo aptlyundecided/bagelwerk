@@ -20,7 +20,7 @@ The view should render generic Flow/Node/Execution Plan facts and avoid hardcode
 - `flowProgressGraph.ts` — best-effort resolved-graph + execution-plan description used to seed pending Nodes/lanes before execution starts.
 - `flowProgressState.ts` — pure event-to-state projection and generic progress snapshot types.
 - `flowProgressStore.ts` — per-run observable store with graph-init plus append/snapshot/subscribe/close semantics.
-- `FlowRunnerInkView.mts` — generic ESM Ink components for rendering the latest snapshot.
+- `FlowRunnerInkView.mjs` — generic ESM Ink components for rendering the latest snapshot. Plain JavaScript, copied into `dist/` by `scripts/copy-runtime-assets.mjs`.
 - `runFlowRunnerInk.ts` — helper that lazily loads the ESM Ink view and binds a runner invocation to the store/view.
 - `flowProgressState.test.ts` — deterministic reducer/store coverage.
 
