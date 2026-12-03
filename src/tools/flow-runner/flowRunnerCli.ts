@@ -1,4 +1,4 @@
-#!/usr/bin/env tsx
+#!/usr/bin/env node
 import { stdin as input, stdout as output } from "node:process";
 import readline from "node:readline/promises";
 import { config as loadDotEnv } from "dotenv";

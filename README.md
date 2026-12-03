@@ -6,6 +6,9 @@
 
 > **Agent Workflow Engine**
 
+> [!NOTE]
+> Personal tooling for Plan Goblin. Unsupported, not intended for outside use, and breaking changes may land in any release.
+
 Bagelwerk lets you build highly capable AI agents by composing linked agent skills that enable prompt chaining, routing, parallelization, reflection, tool use, planning, multi-agent collaboration, memory management, and other agent orchestration capabilities.
 
 Its simple **Flows** and **Nodes** orchestration handles the hard parts—like state management and intelligent context trimming so you can focus on creating powerful developer tools.
@@ -34,6 +37,18 @@ npm install
 npm run build
 npm run test
 ```
+
+## 📦 Installing as a Package
+
+Bagelwerk is published to npm as `@aptlyundecided/bagelwerk`. Pin an exact version. Only these entry points are supported; anything under `dist/` is internal and the package refuses imports from it.
+
+| Entry point | What it is for |
+|---|---|
+| `@aptlyundecided/bagelwerk` | Flows, Nodes, the Flow Runner (`runFlowRunnerFlow`, `runFlowRunnerNode`, resume and acceptance), the Flow Workbench, agent harnesses, and the Record Store as `records` |
+| `@aptlyundecided/bagelwerk/runtime` | Helpers for code running inside a Node: `resolveRunDir`, `writeArtifactFile`, `readAcceptedArtifactText`, `listAcceptedArtifacts`, `extractJsonText` |
+| `@aptlyundecided/bagelwerk/flow-runner-cli` | Path of the Flow Runner CLI, for running it with `node`. Also installed as the `bagelwerk-flow-runner` command |
+
+`npm run package:check` packs the tarball, refuses files that should not ship, installs it into an empty folder and runs a Flow there with no model calls. Run it before publishing.
 
 ## 🛠️ Usage & Validation
 
