@@ -48,6 +48,10 @@ Bagelwerk is published to npm as `@aptlyundecided/bagelwerk`. Pin an exact versi
 | `@aptlyundecided/bagelwerk/runtime` | Helpers for code running inside a Node: `resolveRunDir`, `writeArtifactFile`, `readAcceptedArtifactText`, `listAcceptedArtifacts`, `extractJsonText` |
 | `@aptlyundecided/bagelwerk/flow-runner-cli` | Path of the Flow Runner CLI, for running it with `node`. Also installed as the `bagelwerk-flow-runner` command |
 
+For an exact execution, keep `executionReferenceFromRun(result.run)` and use `readExecutionOutput({ execution, qualifiedNodePath, artifact })` to read a particular step's bytes. Do not use the session's latest output for this. See the [Flow Runner guide](src/core/flow-runner/README.md).
+
+For optional local telemetry, pass `createExecutionObserver({ socketPath, executionId, childEventSources }).onEvent` to the runner and call the observer's `close()` in a `finally` block. Supply the same execution ID to your listener; it correlates telemetry and does not replace the durable execution reference. Events and idle heartbeats are versioned NDJSON with a sequence number. A missing or stalled listener loses frames, never work. Only opt in to child-event sources whose payloads you intend to expose to that local listener. Put the socket in a user-private directory.
+
 `npm run package:check` packs the tarball, refuses files that should not ship, installs it into an empty folder and runs a Flow there with no model calls. Run it before publishing.
 
 ## 🛠️ Usage & Validation

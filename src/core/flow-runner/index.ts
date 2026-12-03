@@ -87,6 +87,7 @@ export {
   type FlowRunnerRuntimeContext,
   type FlowRunnerRuntimeEventSink,
 } from "./runtimeContext";
+export { executionReferenceFromRun, readExecutionOutput, ExecutionOutputTooLargeError, type ExecutionReference } from "./executionOutput";
 export {
   acceptFlowRunnerNodeRun,
   beginFlowRunnerFlowRun,

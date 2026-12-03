@@ -1,0 +1,1 @@
+Flow consumers can keep an exact local execution reference and read the outputs from that execution rather than a node’s latest result. An optional one-way local socket observer publishes bounded live telemetry without turning listener availability into a flow dependency.

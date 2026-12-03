@@ -26,6 +26,7 @@ export type {
 } from "./agent-execution";
 export * from "./flow-workbench";
 export * from "./flow-runner";
+export { createExecutionObserver } from "./executionObserver";
 export * from "./flow-supervisor";
 export * from "./graph-visualization";
 export * from "./notifications";

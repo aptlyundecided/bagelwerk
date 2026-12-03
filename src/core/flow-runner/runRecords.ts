@@ -99,6 +99,8 @@ export type FlowRunnerFlowRunRecord = {
 };
 
 export type FlowRunnerRunTreeNode = {
+  /** Launch identity of the actual visit (absent on skipped nodes and older trees). */
+  launchedAt?: string;
   qualifiedNodePath: string;
   nodeId: string;
   status: FlowRunnerNodeStatus;
@@ -175,9 +177,20 @@ async function nextRunDir(root: string): Promise<string> {
   } catch {
     max = 0;
   }
-  const next = max + 1;
-  await writeFile(path.join(runsRoot, ".counter"), `${next}\n`, "utf8");
-  return path.join(runsRoot, `run-${String(next).padStart(3, "0")}`);
+  // The counter is a hint, not a reservation. Never reuse a retained directory if two
+  // callers see the same counter, or if the counter was lost but the records remain.
+  for (let next = Number.isSafeInteger(max) && max >= 0 ? max + 1 : 1; Number.isSafeInteger(next); next++) {
+    const dir = path.join(runsRoot, `run-${String(next).padStart(3, "0")}`);
+    try {
+      await mkdir(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    await writeFile(path.join(runsRoot, ".counter"), `${next}\n`, "utf8");
+    return dir;
+  }
+  throw new Error("Flow Runner exhausted run directory numbers");
 }
 
 export async function beginFlowRunnerNodeRun(params: {
@@ -190,7 +203,6 @@ export async function beginFlowRunnerNodeRun(params: {
   const runDir = await nextRunDir(nodeRoot);
   const latestDir = flowRunnerLatestDir(params.artifactRoot, params.sessionId, params.qualifiedNodePath);
   const acceptedDir = flowRunnerAcceptedDir(params.artifactRoot, params.sessionId, params.qualifiedNodePath);
-  await mkdir(runDir, { recursive: true });
   await rm(latestDir, { recursive: true, force: true });
   await mkdir(latestDir, { recursive: true });
   recordNodeRunBegun({ artifactRoot: params.artifactRoot, record: { sessionId: params.sessionId, flowId: params.flowId, qualifiedNodePath: params.qualifiedNodePath, runDir } });
@@ -218,7 +230,6 @@ export async function beginFlowRunnerFlowRun(params: {
   const flowRoot = flowRunnerFlowRoot(params.artifactRoot, params.sessionId);
   const runDir = await nextRunDir(flowRoot);
   const latestDir = flowRunnerFlowLatestDir(params.artifactRoot, params.sessionId);
-  await mkdir(runDir, { recursive: true });
   await rm(latestDir, { recursive: true, force: true });
   await mkdir(latestDir, { recursive: true });
   recordFlowRunBegun({ artifactRoot: params.artifactRoot, sessionId: params.sessionId, flowId: params.flowId, runDir });
