@@ -8,8 +8,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { records, runFlowRunnerFlow, runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess, executionReferenceFromRun, readExecutionOutput, ExecutionOutputMissingError } from "@aptlyundecided/bagelwerk";
-import { readAcceptedArtifactText, resolveRunDir, writeArtifactFile } from "@aptlyundecided/bagelwerk/runtime";
+import { records, runFlowRunnerFlow, runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess, executionReferenceFromRun, readExecutionOutput, ExecutionOutputMissingError } from "bagelwerk";
+import { readAcceptedArtifactText, resolveRunDir, writeArtifactFile } from "bagelwerk/runtime";
 
 process.env.BAGELWERK_RECORDS = "off";
 const require = createRequire(import.meta.url);
@@ -17,10 +17,10 @@ const require = createRequire(import.meta.url);
 for (const [name, value] of Object.entries({ runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess, redactJson: records.redactJson })) {
   assert.equal(typeof value, "function", `${name} is exported`);
 }
-assert.throws(() => require.resolve("@aptlyundecided/bagelwerk/dist/core/flow-runner/index.js"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
-assert.ok(require.resolve("@aptlyundecided/bagelwerk/flow-runner-cli").endsWith(path.join("dist", "tools", "flow-runner", "flowRunnerCli.js")));
+assert.throws(() => require.resolve("bagelwerk/dist/core/flow-runner/index.js"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
+assert.ok(require.resolve("bagelwerk/flow-runner-cli").endsWith(path.join("dist", "tools", "flow-runner", "flowRunnerCli.js")));
 // The Ink progress view is loaded with import() from beside the compiled CLI; it must load from node_modules.
-const packageRoot = path.dirname(require.resolve("@aptlyundecided/bagelwerk/package.json"));
+const packageRoot = path.dirname(require.resolve("bagelwerk/package.json"));
 const inkView = await import(pathToFileURL(path.join(packageRoot, "dist", "tools", "flow-runner", "ink", "FlowRunnerInkView.mjs")).href);
 assert.equal(typeof inkView.renderFlowRunnerInkView, "function", "Ink progress view loads");
 

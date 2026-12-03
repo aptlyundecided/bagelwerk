@@ -37,6 +37,10 @@ Use SemVer language unless the operator gives an exact version:
 
 Prefer `npm version <patch|minor|major|version> --no-git-tag-version` from the repo root so `package.json` and lockfiles stay aligned. Do **not** create git tags, commits, or publish packages unless explicitly asked.
 
+## After the PR merges: publish to npm
+
+Every version that merges into `main` must be published to npm as `bagelwerk` and tagged `v<version>`. The steps are in "Publishing to npm after a merge" in `changelog/about.md`. When you finish a version bump PR, tell the operator that the release is not complete until it is published, and give them those steps with the real version filled in. Publishing needs the owner's npm 2FA, so the operator runs `npm publish` in an interactive terminal. Once npm accepts it, run `npm run package:check -- --published <version>` yourself and report the result. If `main` carries a version that npm does not have, say so.
+
 ## Changelog rules
 
 `changelog/unreleased.md` is for user-visible notes only. Include things colleagues would notice:

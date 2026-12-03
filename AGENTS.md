@@ -30,6 +30,7 @@ When adding new orchestration surfaces, prefer **explicit Flow + Node contracts*
 - Update the relevant tracked docs in the same change when behavior or structure changes.
 - Use `docs/` for orientation guides; use `CONTEXT.md`, `UBIQUITOUS_LANGUAGE.md`, and local READMEs as active source-of-truth docs.
 - Use `changelog/` for user-visible change notes and release history; do not recreate root `CHANGELOG.md`.
+- Every PR bumps the version (`changelog/about.md`), and every bump that merges is published to npm as `bagelwerk` and tagged. A release isn't finished until it is on npm; follow "Publishing to npm after a merge" in `changelog/about.md`.
 
 ## In-code signals for agents (`[@agents-focus]`)
 
