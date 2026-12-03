@@ -34,8 +34,8 @@
   },
   "keywords": [],
   "scripts": {
-    "build": "tsc",
-    "build:clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "build": "tsc && node scripts/copy-runtime-assets.mjs",
+    "build:clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm run build",
     "prepare": "npm run build",
     "prepack": "npm run build:clean",
     "package:check": "node scripts/package-check/run.mjs",

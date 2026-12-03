@@ -7,6 +7,7 @@ import { mkdtemp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { records, runFlowRunnerFlow, runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess } from "@aptlyundecided/bagelwerk";
 import { readAcceptedArtifactText, resolveRunDir, writeArtifactFile } from "@aptlyundecided/bagelwerk/runtime";
 
@@ -18,6 +19,10 @@ for (const [name, value] of Object.entries({ runFlowRunnerNode, executeClaudeCod
 }
 assert.throws(() => require.resolve("@aptlyundecided/bagelwerk/dist/core/flow-runner/index.js"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 assert.ok(require.resolve("@aptlyundecided/bagelwerk/flow-runner-cli").endsWith(path.join("dist", "tools", "flow-runner", "flowRunnerCli.js")));
+// The Ink progress view is loaded with import() from beside the compiled CLI; it must load from node_modules.
+const packageRoot = path.dirname(require.resolve("@aptlyundecided/bagelwerk/package.json"));
+const inkView = await import(pathToFileURL(path.join(packageRoot, "dist", "tools", "flow-runner", "ink", "FlowRunnerInkView.mjs")).href);
+assert.equal(typeof inkView.renderFlowRunnerInkView, "function", "Ink progress view loads");
 
 const entries = [
   {

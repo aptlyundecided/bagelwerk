@@ -1,3 +1,5 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { FlowRunnerEvent, FlowRunnerEventSink } from "../../../core/flow-runner/events";
 import { createFlowProgressStore, type FlowProgressStore } from "./flowProgressStore";
 import type { FlowProgressGraphInit } from "./flowProgressGraph";
@@ -16,6 +18,11 @@ type FlowRunnerInkRuntimeModule = {
   rerenderFlowRunnerInkView(app: InkApp, props: FlowRunnerInkViewProps): void;
 };
 
+// The CommonJS build turns import() into require(), which cannot load Ink (ESM with top-level await).
+// Building the call at runtime keeps a real import(). The view ships as plain .mjs because Node will not
+// load .mts from node_modules.
+const importEsm = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<unknown>;
+
 export type RunFlowRunnerInkParams<TResult> = {
   metadata?: FlowProgressMetadata;
   graph?: FlowProgressGraphInit;
@@ -31,8 +38,8 @@ export type RunFlowRunnerInkResult<TResult> = {
 export async function runFlowRunnerInk<TResult>(params: RunFlowRunnerInkParams<TResult>): Promise<RunFlowRunnerInkResult<TResult>> {
   const store = createFlowProgressStore(params.metadata);
   if (params.graph) store.initializeGraph(params.graph);
-  const runtimeModulePath = "./FlowRunnerInkView.mts";
-  const runtime = await import(runtimeModulePath) as FlowRunnerInkRuntimeModule;
+  const runtimeModuleUrl = pathToFileURL(path.join(__dirname, "FlowRunnerInkView.mjs")).href;
+  const runtime = await importEsm(runtimeModuleUrl) as FlowRunnerInkRuntimeModule;
   let revision = 0;
   const viewProps = (): FlowRunnerInkViewProps => ({ store, autoExit: params.autoExit, revision });
   const app = runtime.renderFlowRunnerInkView(viewProps());
