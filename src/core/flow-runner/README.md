@@ -90,7 +90,7 @@ const execution = executionReferenceFromRun(result.run);
 const bytes = await readExecutionOutput({ execution, qualifiedNodePath, artifact: "report.json" });
 ```
 
-`artifact` selects a declared key, emitted key, or relative path. The reader returns the bytes retained by that node visit, never the producer's original path, `latest/`, or `accepted/`. It rejects missing records or outputs, ambiguous visits or outputs, skipped nodes, traversal and links. A standalone node execution cannot name another node. For a repeated node, save a reference to the specific `result.run.nodeRuns[i]` instead. Records must remain in place; moving or deleting the artifact tree is not a supported storage migration.
+`artifact` selects a declared key, emitted key, or relative path. The reader returns the bytes retained by that node visit, never the producer's original path, `latest/`, or `accepted/`. A logical key (such as `report:final`) need not be a filename. If an output was not produced by this attempt, including a skipped node, the reader throws `ExecutionOutputMissingError`. Missing record files, ambiguous outputs, unverified node visits in old run trees, traversal and links are errors, not absence. A failed observation followed by one successful repair can be read; two successful emissions to the same retained destination cannot. Keep output names distinct even on case-insensitive and Unicode-normalizing filesystems. A standalone node execution cannot name another node. For a repeated node, save a reference to the specific `result.run.nodeRuns[i]` instead. Records must remain in place; moving or deleting the artifact tree is not a supported storage migration.
 
 ## Runtime input
 

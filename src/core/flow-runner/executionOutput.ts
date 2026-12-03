@@ -2,7 +2,7 @@ import { open, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { FlowRunnerFlowRunResult, FlowRunnerNodeRunResult } from "./flowRunnerCore";
-import { flowRunnerFlowRoot, flowRunnerNodeRoot, sanitizeFlowRunnerRecordPathPart } from "./runRecords";
+import { flowRunnerFlowRoot, flowRunnerNodeRoot, retainedDestinationIdentity, sanitizeFlowRunnerRecordPathPart } from "./runRecords";
 
 /** Persist this trusted, local locator, not a session name or an accepted selection. */
 export type ExecutionReference = {
@@ -17,9 +17,10 @@ export type ExecutionReference = {
 
 export function executionReferenceFromRun<T>(run: FlowRunnerFlowRunResult<T> | FlowRunnerNodeRunResult<T>): ExecutionReference {
   const { sessionId, flowId, runDir } = run.record;
-  const common = { version: 1 as const, sessionId, flowId, runDir: path.resolve(runDir), ...(!path.isAbsolute(runDir) ? { recordCwd: process.cwd() } : {}) };
+  if (!path.isAbsolute(runDir)) throw new Error("Execution record requires an absolute runDir");
+  const common = { version: 1 as const, sessionId, flowId, runDir: path.normalize(runDir) };
   if ("runTree" in run) return { ...common, kind: "flow", startedAt: run.runTree.startedAt };
-  if (run.skipped) throw new Error("A skipped node has no execution of its own");
+  if (run.skipped) throw new ExecutionOutputMissingError("A skipped node has no execution of its own");
   return { ...common, kind: "node", startedAt: run.launchSnapshot.launchedAt, qualifiedNodePath: run.launchSnapshot.qualifiedNodePath };
 }
 
@@ -38,16 +39,20 @@ function checkRunDir(dir: string, owner: string): void {
   if (!/^run-\d+$/.test(path.basename(dir)) || path.dirname(dir) !== path.join(owner, "runs")) throw new Error("Not a retained run directory for this execution");
 }
 
-function checkArtifactPath(name: string): void {
-  if (!name || path.win32.isAbsolute(name) || /[:\0]/.test(name) || (path.sep !== "\\" && name.includes("\\")) || name.split(/[\\/]/).some(p => !p || p === "." || p === "..")) {
+function checkArtifactPath(name: string, mode: "destination" | "unmatched-selector" = "destination"): void {
+  // A bare unknown key like report:final is ordinary absence, not a filename error.
+  const bareSelector = mode === "unmatched-selector" && !/[\\/]/.test(name);
+  if (!name || path.win32.isAbsolute(name) || name.includes("\0") || (!bareSelector && name.includes(":")) || (path.sep !== "\\" && name.includes("\\")) || name.split(/[\\/]/).some(p => !p || p === "." || p === "..")) {
     throw new Error(`Invalid relative output name: ${name}`);
   }
 }
 
-// Do not follow links in the record tree (including links to other runs or mutable surfaces).
-// Resolve the trusted artifact root separately: macOS temp directories, for example, have a symlink above them.
+/** A valid record says there is no such output. Storage and integrity errors are not absence. */
+export class ExecutionOutputMissingError extends Error {}
 export class ExecutionOutputTooLargeError extends Error {}
 
+// Do not follow links in the record tree (including links to other runs or mutable surfaces).
+// Resolve the trusted artifact root separately: macOS temp directories, for example, have a symlink above them.
 async function readRetainedFile(root: string, file: string, maxBytes?: number): Promise<Buffer> {
   const relative = path.relative(root, file);
   if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error("File outside execution records");
@@ -79,7 +84,6 @@ export async function readExecutionOutput({ execution, qualifiedNodePath, artifa
   artifact: string;
 }): Promise<Buffer> {
   if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) throw new RangeError('Invalid output size limit');
-  checkArtifactPath(artifact);
   checkRecordPart(qualifiedNodePath);
   checkRecordPart(execution.sessionId);
   if (execution.version !== 1 || !["node", "flow"].includes(execution.kind) || !path.isAbsolute(execution.runDir) || path.resolve(execution.runDir) !== execution.runDir || !execution.startedAt) {
@@ -90,16 +94,17 @@ export async function readExecutionOutput({ execution, qualifiedNodePath, artifa
   const nodeRoot = flowRunnerNodeRoot(artifactRoot, execution.sessionId, qualifiedNodePath);
   const readJson = async (dir: string, file: string): Promise<unknown> => JSON.parse((await readRetainedFile(artifactRoot, path.join(dir, file))).toString("utf8"));
   let nodeRunDir = execution.runDir;
-  let launchedAt: string | undefined = execution.startedAt;
+  let launchedAt = execution.startedAt;
   if (execution.kind === "flow") {
     checkRunDir(execution.runDir, flowRunnerFlowRoot(artifactRoot, execution.sessionId));
     const tree = treeSchema.parse(await readJson(execution.runDir, "run-tree.json"));
     if (tree.flowId !== execution.flowId || tree.sessionId !== execution.sessionId || tree.startedAt !== execution.startedAt) throw new Error("Flow execution record does not match reference");
     const visits = tree.nodes.filter(n => n.qualifiedNodePath === qualifiedNodePath);
-    if (!visits.length) throw new Error(`Node not in this execution: ${qualifiedNodePath}`);
+    if (!visits.length) throw new ExecutionOutputMissingError(`Node not in this execution: ${qualifiedNodePath}`);
     if (visits.length !== 1) throw new Error(`Ambiguous node: ${qualifiedNodePath} had multiple visits`);
     const [visit] = visits;
-    if (visit.skipped) throw new Error(`Node was skipped in this execution: ${qualifiedNodePath}`);
+    if (visit.skipped) throw new ExecutionOutputMissingError(`Node was skipped in this execution: ${qualifiedNodePath}`);
+    if (!visit.launchedAt) throw new Error("Cannot verify node visit: run tree is missing launchedAt");
     if (!path.isAbsolute(visit.runDir) && (!execution.recordCwd || !path.isAbsolute(execution.recordCwd))) throw new Error("Missing base for relative node run record");
     nodeRunDir = path.resolve(execution.recordCwd ?? execution.runDir, visit.runDir);
     launchedAt = visit.launchedAt;
@@ -108,19 +113,28 @@ export async function readExecutionOutput({ execution, qualifiedNodePath, artifa
   }
   checkRunDir(nodeRunDir, nodeRoot);
   const snapshot = snapshotSchema.parse(await readJson(nodeRunDir, "launch-snapshot.json"));
-  if (snapshot.qualifiedNodePath !== qualifiedNodePath || (launchedAt !== undefined && snapshot.launchedAt !== launchedAt) || (execution.kind === "node" && snapshot.flowId !== execution.flowId)) {
+  if (snapshot.qualifiedNodePath !== qualifiedNodePath || snapshot.launchedAt !== launchedAt || (execution.kind === "node" && snapshot.flowId !== execution.flowId)) {
     throw new Error("Node execution record does not match reference");
   }
   const emissions = emissionsSchema.parse(await readJson(nodeRunDir, "artifact-events.json"));
   const declared = new Set(snapshot.expectedArtifacts.filter(a => a.key === artifact).map(a => a.relativePath));
   const matches = emissions.filter(a => a.key === artifact || a.relativePath === artifact || declared.has(a.relativePath));
-  if (!matches.length) throw new Error(`Output not recorded by this node: ${artifact}`);
-  const [output] = matches;
-  if (declared.size > 1 || (declared.size && !declared.has(output.relativePath)) || matches.length !== 1 || emissions.filter(a => a.relativePath === output.relativePath).length !== 1) {
+  // A missing observation did not write anything. A later repair can be the sole writer.
+  const writes = matches.filter(a => a.exists);
+  if (declared.size > 1 || writes.length > 1) throw new Error(`Ambiguous output: ${artifact}`);
+  const [output] = writes;
+  if (!output) {
+    if (matches.length || declared.size || snapshot.expectedArtifacts.some(a => a.relativePath === artifact)) {
+      throw new ExecutionOutputMissingError(`Output was not produced: ${artifact}`);
+    }
+    checkArtifactPath(artifact, "unmatched-selector");
+    throw new ExecutionOutputMissingError(`Output not recorded by this node: ${artifact}`);
+  }
+  const destination = retainedDestinationIdentity(nodeRunDir, output.relativePath);
+  if (emissions.some(a => a !== output && a.exists && retainedDestinationIdentity(nodeRunDir, a.relativePath) === destination)) {
     throw new Error(`Ambiguous output: ${artifact}`);
   }
-  if (!output.exists) throw new Error(`Output was not produced: ${artifact}`);
   checkArtifactPath(output.relativePath);
-  if (/^(?:launch-snapshot|events|artifact-events|artifact-existence|node-result)\.json$/i.test(output.relativePath)) throw new Error("Output collides with a runner record");
+  if (["launch-snapshot.json", "events.json", "artifact-events.json", "artifact-existence.json", "node-result.json"].some(name => retainedDestinationIdentity(nodeRunDir, name) === destination)) throw new Error("Output collides with a runner record");
   return readRetainedFile(artifactRoot, path.join(nodeRunDir, output.relativePath), maxBytes);
 }

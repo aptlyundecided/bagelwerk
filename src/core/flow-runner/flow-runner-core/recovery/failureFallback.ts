@@ -1,5 +1,6 @@
 import {
   acceptFlowRunnerNodeRun,
+  assertDistinctRetainedDestination,
   copyFlowRunnerArtifactToSurface,
   flowRunnerFileExists,
   persistFlowRunnerNodeSidecars,
@@ -116,6 +117,7 @@ async function observeRepairedArtifact<TInput>(args: {
     exists,
     observedAt: new Date().toISOString(),
   };
+  assertDistinctRetainedDestination(args.nodeRun.record.runDir, args.nodeRun.artifactEvents, event);
   args.nodeRun.artifactEvents.push(event);
   if (exists) {
     await copyFlowRunnerArtifactToSurface(args.artifact.canonicalPath, args.nodeRun.record.runDir, args.artifact.relativePath);

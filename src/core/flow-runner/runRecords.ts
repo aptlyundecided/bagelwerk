@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ExecutionPolicy, ExecutionPolicySource } from "../flows/config";
@@ -187,7 +187,12 @@ async function nextRunDir(root: string): Promise<string> {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
       throw error;
     }
-    await writeFile(path.join(runsRoot, ".counter"), `${next}\n`, "utf8");
+    try {
+      await writeFile(path.join(runsRoot, ".counter"), `${next}\n`, "utf8");
+    } catch (error) {
+      await rmdir(dir); // Release only our still-empty reservation.
+      throw error;
+    }
     return dir;
   }
   throw new Error("Flow Runner exhausted run directory numbers");
@@ -241,6 +246,20 @@ export async function beginFlowRunnerFlowRun(params: {
     runTreePath: path.join(runDir, "run-tree.json"),
     eventsPath: path.join(runDir, "events.json"),
   };
+}
+
+// Reject aliases conservatively so retained outputs are unambiguous on the recording volume.
+// This is a comparison key, never a filesystem locator.
+export function retainedDestinationIdentity(runDir: string, relativePath: string): string {
+  return path.join(runDir, relativePath).split(path.sep).map(part => part.replace(/[ .]+$/g, "")).join(path.sep).toUpperCase().normalize("NFC");
+}
+
+export function assertDistinctRetainedDestination(runDir: string, previous: FlowRunnerArtifactEvent[], next: FlowRunnerArtifactEvent): void {
+  if (!next.exists) return;
+  const destination = retainedDestinationIdentity(runDir, next.relativePath);
+  if (previous.some(event => event.exists && retainedDestinationIdentity(runDir, event.relativePath) === destination)) {
+    throw new Error(`Ambiguous output destination: ${next.relativePath}`);
+  }
 }
 
 export async function copyFlowRunnerArtifactToSurface(sourcePath: string, surfaceRoot: string, relativePath: string): Promise<string> {
