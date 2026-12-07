@@ -219,6 +219,14 @@ test("mentioning authentication mid-line on stderr does not stop a run", async (
   assert.equal(result.rawText, "done");
 });
 
+test("an 'authentication required' line from a process agy started does not stop a run", async (t) => {
+  // Commands and MCP servers that agy starts share its stderr.
+  for (const stderr of ["Error: authentication required\n", "Authentication required for https://registry.example\n"]) {
+    const result = await execute(t, { runAntigravityCommand: replay({ stream: "success-shell.ndjson", stderr, exitCode: 0 }) });
+    assert.equal(result.rawText, "done", stderr);
+  }
+});
+
 // The tests below use the real command runner against a stand-in `agy` executable.
 const posixOnly = { skip: process.platform === "win32" };
 

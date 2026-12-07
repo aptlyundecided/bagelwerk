@@ -117,7 +117,7 @@ with no stdin, `cwd` set at spawn, in its own process group. Invariants:
 - **Full access, always.** There is no restricted mode. `allowedTools` and `thinkingLevel` are recorded but not sent; the model slug carries the tier (`gemini-4-neon-low`).
 - **Success is a `result` event with `status: SUCCESS`.** No `result` is a failure whatever the exit code. Exit 3 is a `timeout`. An `ERROR` status puts agy's error text in the message.
 - **It never waits forever.** `deps.timeoutMs` (default 30 minutes) is sent as `--print-timeout`, and the process group is killed `deps.killGraceMs` (default 15s) later. Output held open by a process agy left behind is dropped 2s after agy exits.
-- **Signed out means stop.** A signed-out agy prints a sign-in link and waits, so the run is killed as soon as stderr asks for authentication and throws `AntigravityAuthRequiredError` (`kind: "antigravity_auth_required"`, also written to `failure.json`). The sign-in link is not kept in artifacts.
+- **Signed out means stop.** A signed-out agy prints a sign-in link and waits, so the run is killed as soon as that prompt ("Authentication required. Please visit the URL to log in") starts a stderr line and throws `AntigravityAuthRequiredError` (`kind: "antigravity_auth_required"`, also written to `failure.json`). The sign-in link is not kept in artifacts.
 
 `usage` is the shared `PiAgentUsage` with `cost` all zeros (agy reports no prices). `AGY_PATH` overrides the binary. Each run starts with a cold cache. The prompt is a command-line argument, so the operating system's argument size limit applies. Tests replay the recorded streams in `fixtures/antigravity/`.
 

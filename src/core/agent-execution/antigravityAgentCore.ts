@@ -166,8 +166,9 @@ const ALLOWED_THINKING_LEVELS = new Set<PiThinkingLevel>(["off", "low", "medium"
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
 const DEFAULT_KILL_GRACE_MS = 15 * 1000;
 const EXIT_PRINT_TIMEOUT = 3;
-// Anchored to the start of a line so that a mention elsewhere on stderr cannot kill a good run.
-const AUTH_REQUIRED_STDERR = /^(?:error:\s*)?authentication required\b/im;
+// agy's own sign-in prompt (fixtures/antigravity/auth-required.stderr.txt), whole and at the start of a line:
+// processes agy starts share its stderr, so a bare "authentication required" from one of them cannot kill a good run.
+const AUTH_REQUIRED_STDERR = /^(?:error:\s*)?authentication required\. please visit the url to log in\b/im;
 const AUTH_FAILED_RESULT = /^authentication (?:required|failed)\b/i;
 const FILE_CHANGE_TOOLS = new Set(["write_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "sed_file", "notebook_edit"]);
 
