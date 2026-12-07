@@ -1,4 +1,5 @@
 // Deterministic ACP-only test child. Run Node with this file copied to <cwd>/acp.
+const { spawn } = require("node:child_process");
 const { appendFileSync, writeFileSync } = require("node:fs");
 const readline = require("node:readline");
 
@@ -12,6 +13,7 @@ const reply = (id, result) => send({ id, result });
 const rpcFailure = (id, code, message) => send({ id, error: { code, message, data: { url: fixtureUrl } } });
 const update = (value, id = sessionId) => ({ method: "session/update", params: { sessionId: id, update: value } });
 const text = (textDelta, id = sessionId) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: textDelta } }, id);
+const configUpdate = (configOptions, id = sessionId) => update({ sessionUpdate: "config_option_update", configOptions }, id);
 const permission = (id, options) => send({ id, method: "session/request_permission", params: { sessionId, options } });
 let model = "gemini-default";
 let level = "medium";
@@ -51,11 +53,31 @@ rl.on("line", (line) => {
     }
     if (scenario === "unknown-session") return rpcFailure(id, -32002, fixtureUrl);
     if (method === "session/load") send(text("old replay must not become live"));
-    reply(id, { ...(method === "session/new" ? { sessionId } : {}), configOptions: config() });
+    if (scenario === "mcp-helper") {
+      // Simulate a stdio MCP helper in the ACP child's own process group. The inherited
+      // stdout holds the ACP pipe open after leader exit; the test's loopback socket
+      // observes helper death without depending on when the OS reaps an orphan.
+      const helper = spawn(process.execPath, ["-e", `require('node:net').createConnection(Number(process.argv[1]), '127.0.0.1').resume()`, process.env.FAKE_MCP_PORT], {
+        stdio: ["ignore", "inherit", "inherit"],
+      });
+      helper.unref();
+    }
+    const opened = { ...(method === "session/new" ? { sessionId } : {}), configOptions: config() };
+    if (scenario === "config-open-batch") {
+      model = "gemini-4-neon";
+      send(configUpdate([]), { id, result: opened }, configUpdate(config()), configUpdate(null), configUpdate([], "other"));
+    } else reply(id, opened);
   } else if (method === "session/set_config_option") {
+    const before = config();
     if (params.configId === "model") model = params.value;
     if (params.configId === "thought_level") level = params.value;
-    reply(id, { configOptions: config() });
+    const configured = { configOptions: config() };
+    if (scenario === "config-set-batch" && params.configId === "model") {
+      level = "high";
+      send({ id, result: configured }, configUpdate(config()));
+    } else if (scenario === "config-set-unconfirmed") {
+      send({ id, result: { configOptions: before } }, configUpdate(config()));
+    } else reply(id, configured);
   } else if (method === "session/prompt") {
     turns++;
     switch (params.prompt[0].text) {
@@ -75,6 +97,7 @@ rl.on("line", (line) => {
       case "rpc-error": return rpcFailure(id, -32603, fixtureUrl);
       case "lost-auth": return rpcFailure(id, -32000, fixtureUrl);
       case "broken": return process.stdout.write(`not valid JSON: ${fixtureUrl}\n`);
+      case "exit-leader": return process.exit(0); // Do not end the stdout stream shared with the helper.
       case "vanish":
         send(text("partial"));
         process.stdout.end(() => process.exit(0));

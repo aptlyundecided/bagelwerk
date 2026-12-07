@@ -192,7 +192,7 @@ export async function openAntigravitySession(options: OpenAntigravitySessionOpti
   if (process.platform === "win32" && /\.(cmd|bat)$/i.test(executable)) throw invalidOptions("AGY_PATH must point to agy.exe, not a shell launcher.");
   const command = /[/\\]/.test(executable) ? path.resolve(executable) : executable;
   const args = ["acp", "--dangerously-skip-permissions", ...(options.processPerSession ? ["--process-per-session"] : [])];
-  let sessionId = options.sessionId;
+  let sessionId = options.sessionId ?? "";
   let capabilities: AntigravitySessionCapabilities;
   let configOptions: AntigravitySessionConfigOption[] = [];
   let turn: Turn | undefined;
@@ -307,7 +307,9 @@ export async function openAntigravitySession(options: OpenAntigravitySessionOpti
     const done = new Promise<void>((resolve) => { settle = resolve; });
     const active: Turn = { accepting: true, chunks: [], toolKinds: new Map(), onUpdate: promptOptions.onUpdate, done };
     turn = active;
-    const response = transport.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] }, () => { active.accepting = false; });
+    const response = transport.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] }, {
+      onSettled: () => { active.accepting = false; },
+    });
     const onPromptAbort = () => cancelTurn(active, cancelled());
     promptOptions.signal?.addEventListener("abort", onPromptAbort, { once: true });
     const timer = setTimeout(() => cancelTurn(active, new AntigravitySessionError("timeout", "The Antigravity turn timed out.")), turnTimeout);
@@ -373,23 +375,29 @@ export async function openAntigravitySession(options: OpenAntigravitySessionOpti
     const promptParams = !systemPrompt ? {} : standardSystemPrompt ? { systemPrompt } : {
       _meta: { antigravity: { systemPrompt: { append: systemPrompt.content.map((block) => block.text).join("\n\n") } } },
     };
-    const opened = await transport.request(method, { cwd, mcpServers, ...(sessionId ? { sessionId } : {}), ...promptParams });
-    if (!sessionId && typeof opened.sessionId === "string" && opened.sessionId.trim()) sessionId = opened.sessionId;
-    if (!sessionId || (opened.sessionId !== undefined && opened.sessionId !== sessionId)) {
-      throw new AntigravitySessionError("protocol", "Antigravity did not return the expected ACP session ID.");
-    }
-    configOptions = readConfig(opened.configOptions) ?? configOptions;
+    await transport.request(method, { cwd, mcpServers, ...(sessionId ? { sessionId } : {}), ...promptParams }, {
+      onResult(opened) {
+        if (!sessionId && typeof opened.sessionId === "string" && opened.sessionId.trim()) sessionId = opened.sessionId;
+        if (!sessionId || (opened.sessionId !== undefined && opened.sessionId !== sessionId)) {
+          throw new AntigravitySessionError("protocol", "Antigravity did not return the expected ACP session ID.");
+        }
+        configOptions = readConfig(opened.configOptions) ?? configOptions;
+      },
+    });
     for (const [id, value] of [["model", options.model], ["thought_level", options.thinkingLevel]] as const) {
       if (value === undefined) continue;
       const option = configOptions.find((item) => item.id === id) ?? configOptions.find((item) => item.category === id);
       if (!option || !option.options.some((choice) => choice.value === value)) throw unsupported(`Antigravity does not advertise the requested ${id === "model" ? "model" : "thinking level"}.`);
       if (option.currentValue === value) continue;
-      const result = await transport.request("session/set_config_option", { sessionId, configId: option.id, value });
-      const next = readConfig(result.configOptions);
-      if (!next?.some((item) => item.id === option.id && item.currentValue === value)) {
-        throw new AntigravitySessionError("protocol", "Antigravity did not confirm the requested ACP configuration change.");
-      }
-      configOptions = next;
+      await transport.request("session/set_config_option", { sessionId, configId: option.id, value }, {
+        onResult(result) {
+          const next = readConfig(result.configOptions);
+          if (!next?.some((item) => item.id === option.id && item.currentValue === value)) {
+            throw new AntigravitySessionError("protocol", "Antigravity did not confirm the requested ACP configuration change.");
+          }
+          configOptions = next;
+        },
+      });
     }
     if (transport.failure) throw transport.failure;
     ready = true;

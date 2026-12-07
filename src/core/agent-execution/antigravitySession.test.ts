@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { copyFile, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
   AntigravitySessionError,
@@ -12,6 +15,7 @@ import {
   type AntigravitySessionUpdate,
   type OpenAntigravitySessionOptions,
 } from "../../index";
+import { AntigravityAcpTransport, closedError, settlesWithin } from "./antigravityAcpTransport";
 
 const id = "b57c2d4e-cb17-478b-91db-3ce8a0b8cf65";
 const authUrl = /accounts\.google\.com|fixture-only/;
@@ -51,6 +55,27 @@ const http: AntigravityMcpServer = { type: "http", name: "http-mcp", url: "http:
 
 function assertReaped(pid: number) {
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+}
+
+async function mcpHelperFixture(t: TestContext) {
+  let socket: Socket | undefined;
+  const server = createServer((connection) => { socket = connection; });
+  t.after(() => { socket?.destroy(); server.close(); });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const fake = await fixture(t, "mcp-helper", {
+    env: { AGY_PATH: process.execPath, FAKE_AGY_CASE: "mcp-helper", FAKE_MCP_PORT: String(address.port) },
+  });
+  return {
+    ...fake,
+    async helper() {
+      const connection: Socket = socket ?? (await once(server, "connection", { signal: AbortSignal.timeout(5_000) }))[0];
+      assert.equal(connection.destroyed, false);
+      return { connection, exited: once(connection, "close") };
+    },
+  };
 }
 
 test("one shell-free child negotiates ACP, applies model before thinking, and streams two turns", async (t) => {
@@ -117,6 +142,30 @@ test("reopens with current MCP context, prefers resume and suppresses load repla
     assert.equal(wire.filter(({ method }) => method === "session/new").length, 1);
     assert.equal(wire.filter(({ method }) => method === "session/close").length, scenario ? 0 : 2);
   }
+});
+
+for (const [method, sessionId] of [["session/new", undefined], ["session/resume", id]] as const) {
+  test(`${method} applies same-write config notifications after the reply`, async (t) => {
+    const fake = await fixture(t, "config-open-batch");
+    const session = await fake.open({ sessionId, model: "gemini-4-neon" });
+    assert.equal(session.configOptions.find((item) => item.id === "model")?.currentValue, "gemini-4-neon");
+    const wire = await fake.wire();
+    assert.equal(wire[2].method, method);
+    assert.ok(!wire.some(({ method }) => method === "session/set_config_option"));
+  });
+}
+
+test("a config notification after set_config_option wins before the next option is selected", async (t) => {
+  const fake = await fixture(t, "config-set-batch");
+  const session = await fake.open({ model: "gemini-4-neon", thinkingLevel: "high" });
+  assert.equal(session.configOptions.find((item) => item.id === "thought_level")?.currentValue, "high");
+  const writes = (await fake.wire()).filter(({ method }) => method === "session/set_config_option");
+  assert.deepEqual(writes.map(({ params }) => params.configId), ["model"]);
+});
+
+test("a later config notification cannot substitute for an unconfirmed config reply", async (t) => {
+  const unconfirmed = await fixture(t, "config-set-unconfirmed");
+  await assert.rejects(unconfirmed.open({ model: "gemini-4-neon" }), isError("protocol"));
 });
 
 test("gates optional capabilities and forwards caller-owned system instructions", async (t) => {
@@ -219,6 +268,45 @@ test("bounded startup, turn and close clean up uncooperative children; only thei
   await cannotClose.close();
   assertReaped((await close.wire())[0].pid);
   assert.equal((await surviving.prompt("still alive")).text, "🙂 first\nturn 1: still alive");
+});
+
+test("closing a POSIX ACP session also stops a helper that outlives the leader", { skip: process.platform === "win32" }, async (t) => {
+  const fake = await mcpHelperFixture(t);
+  const unrelated = await (await fixture(t)).open();
+  const session = await fake.open();
+  const helper = await fake.helper();
+  await session.close();
+  const wire = await fake.wire();
+  assert.ok(wire.some(({ method }) => method === "session/close"));
+  assertReaped(wire[0].pid);
+  assert.ok(await settlesWithin(helper.exited, 2_000), "the MCP helper survived graceful close");
+  assert.equal((await unrelated.prompt("still alive")).text, "🙂 first\nturn 1: still alive");
+});
+
+test("forced POSIX ACP shutdown stops helpers even when the leader has already exited", { skip: process.platform === "win32" }, async (t) => {
+  const fake = await mcpHelperFixture(t);
+  const transport = new AntigravityAcpTransport(process.execPath, ["acp"], fake.cwd, fake.options.env, 5_000, () => {}, () => {});
+  t.after(() => transport.shutdown(closedError(), true));
+  await transport.request("initialize", { protocolVersion: 1 });
+  await transport.request("session/new", { cwd: fake.cwd, mcpServers: [] });
+  const helper = await fake.helper();
+  const [{ pid }] = await fake.wire();
+  // The leader exits without a reply; the helper still holds its stdout open.
+  const pending = transport.request("session/prompt", { sessionId: id, prompt: [{ type: "text", text: "exit-leader" }] })
+    .then(() => undefined, (error: unknown) => error);
+  const signal = AbortSignal.timeout(2_000);
+  for (;;) {
+    try { process.kill(pid, 0); } catch (error) {
+      assert.equal((error as NodeJS.ErrnoException).code, "ESRCH");
+      break;
+    }
+    await delay(10, undefined, { signal });
+  }
+  assert.equal(transport.failure, undefined);
+  assert.equal(helper.connection.destroyed, false);
+  await transport.shutdown(closedError(), true);
+  isError("closed")(await pending);
+  assert.ok(await settlesWithin(helper.exited, 2_000), "the MCP helper survived forced shutdown");
 });
 
 test("the lifetime AbortSignal cancels running work and closes the handle", async (t) => {

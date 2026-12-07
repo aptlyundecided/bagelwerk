@@ -26,7 +26,11 @@ export class AntigravitySessionError extends Error {
 
 type Obj = Record<string, unknown>;
 type RpcId = string | number;
-type Pending = { resolve: (result: Obj) => void; reject: (error: AntigravitySessionError) => void; onReply?: () => void; method: string };
+type ReplyHandlers = {
+  onSettled?: () => void;
+  onResult?: (result: Obj) => void;
+};
+type Pending = ReplyHandlers & { resolve: (result: Obj) => void; reject: (error: AntigravitySessionError) => void; method: string };
 const MAX_FRAME_CHARS = 8 * 1024 * 1024;
 
 export const asObject = (value: unknown): Obj | undefined =>
@@ -111,11 +115,11 @@ export class AntigravityAcpTransport {
     this.child.stdout.setEncoding("utf8").on("data", (chunk: string) => this.consume(chunk));
   }
 
-  request(method: string, params: Obj, onReply?: () => void): Promise<Obj> {
+  request(method: string, params: Obj, handlers?: ReplyHandlers): Promise<Obj> {
     if (this.stopped) return Promise.reject(this.stopped);
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method, onReply });
+      this.pending.set(id, { resolve, reject, method, ...handlers });
       this.send({ id, method, params });
     });
   }
@@ -133,7 +137,7 @@ export class AntigravityAcpTransport {
     if (this.shutdownTask) return this.shutdownTask;
     this.stopped = error;
     for (const pending of this.pending.values()) {
-      pending.onReply?.();
+      pending.onSettled?.();
       pending.reject(error);
     }
     this.pending.clear();
@@ -145,14 +149,13 @@ export class AntigravityAcpTransport {
 
   private async endProcess(force: boolean): Promise<void> {
     this.child.stdin.end();
-    if (force || (!this.processExited && !await settlesWithin(this.exited, this.graceMs))) {
-      // Only this connection's owned child (and its dedicated POSIX group), never other agy sessions.
-      if (!this.processExited && this.child.pid !== undefined) {
-        try {
-          if (this.posix) process.kill(-this.child.pid, "SIGKILL");
-          else this.child.kill("SIGKILL");
-        } catch { /* already gone */ }
-      }
+    if (!force && !this.processExited) await settlesWithin(this.exited, this.graceMs);
+    if (this.child.pid !== undefined) {
+      try {
+        // A detached POSIX group belongs to this connection and can outlive its leader.
+        if (this.posix) process.kill(-this.child.pid, "SIGKILL");
+        else if (!this.processExited) this.child.kill("SIGKILL");
+      } catch { /* already gone */ }
     }
     this.child.stdin.destroy();
     this.child.stdout.destroy();
@@ -193,13 +196,22 @@ export class AntigravityAcpTransport {
     const pending = typeof id === "number" ? this.pending.get(id) : undefined;
     if (!pending || typeof id !== "number") return;
     this.pending.delete(id);
-    // Stop turn collection synchronously at the response boundary, even within a single read chunk.
-    pending.onReply?.();
-    if ("error" in msg && !("result" in msg)) pending.reject(rpcError(msg.error, pending.method));
-    else {
-      const result = asObject(msg.result);
-      if (result && !("error" in msg)) pending.resolve(result);
-      else pending.reject(protocolError());
+    // End turn collection and apply valid reply state before any later frame in this read.
+    pending.onSettled?.();
+    if ("error" in msg && !("result" in msg)) {
+      pending.reject(rpcError(msg.error, pending.method));
+      return;
+    }
+    const result = asObject(msg.result);
+    if (!result || "error" in msg) {
+      pending.reject(protocolError());
+      return;
+    }
+    try {
+      pending.onResult?.(result);
+      pending.resolve(result);
+    } catch (error) {
+      pending.reject(error instanceof AntigravitySessionError ? error : protocolError());
     }
   }
 }
