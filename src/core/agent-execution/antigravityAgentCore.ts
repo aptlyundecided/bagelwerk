@@ -314,8 +314,10 @@ export function projectAntigravityEvent(event: AntigravityStreamEvent, stepTexts
 }
 
 export function buildAntigravityArgs(params: Pick<AntigravityCommandInvocation, "prompt" | "model" | "printTimeoutMs">): string[] {
+  // [@agents-focus] agy reads a whitespace-free dash-led -p value (`--version`, `-c`, `--model=x`) as a flag, under any argv form; a leading space makes it a prompt again.
+  const prompt = /^-\S*$/.test(params.prompt) ? ` ${params.prompt}` : params.prompt;
   return [
-    "-p", params.prompt,
+    "-p", prompt,
     "--output-format", "stream-json",
     "--dangerously-skip-permissions",
     "--model", params.model,

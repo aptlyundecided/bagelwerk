@@ -73,6 +73,17 @@ test("always runs with full access and a print timeout", () => {
   ]);
 });
 
+test("a prompt that is just one of agy's flag names is still passed as the prompt", () => {
+  // agy 1.5.25 reads `-p --version` as its version flag and `-p -c` / `-p --model=x` as a misplaced flag.
+  for (const prompt of ["--version", "--help", "--sandbox", "-c", "--model=x"]) {
+    const args = buildAntigravityArgs({ prompt, model: "gemini-4-neon-low", printTimeoutMs: 1000 });
+    assert.equal(args[1], ` ${prompt}`);
+  }
+  for (const prompt of ["--help me fix this", "---\ntitle: x\n---", "- x\n- y", "-c\n"]) {
+    assert.equal(buildAntigravityArgs({ prompt, model: "gemini-4-neon-low", printTimeoutMs: 1000 })[1], prompt);
+  }
+});
+
 test("a SUCCESS result returns the reply, usage, run events and artifacts", async (t) => {
   const seen: AgentRunEvent[] = [];
   const result = await execute(t, {
