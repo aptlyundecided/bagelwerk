@@ -359,7 +359,11 @@ export async function executeAntigravityAgentNodeSession(
   const randomId = deps.randomId ?? (() => randomUUID().slice(0, 8));
   const runAntigravityCommand = deps.runAntigravityCommand ?? defaultRunAntigravityCommand;
   const nodeId = deps.nodeId ?? "antigravity.agent";
-  const agentPath = env[AGY_PATH_ENV]?.trim() || "agy";
+  const configuredAgentPath = env[AGY_PATH_ENV]?.trim() || "agy";
+  // spawn looks up a relative path from the agent's cwd, so resolve one from ours; a bare name still goes through PATH.
+  const agentPath = configuredAgentPath.includes("/") || configuredAgentPath.includes(path.sep)
+    ? path.resolve(configuredAgentPath)
+    : configuredAgentPath;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const killAfterMs = timeoutMs + (deps.killGraceMs ?? DEFAULT_KILL_GRACE_MS);
   const streamWriter = deps.stream === true ? (deps.streamWriter ?? ((chunk: string) => process.stdout.write(chunk))) : undefined;

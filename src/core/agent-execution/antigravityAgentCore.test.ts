@@ -345,3 +345,14 @@ test("refuses a .cmd/.bat AGY_PATH on Windows instead of handing the prompt to c
   );
   assert.equal(existsSync(ran) ? readFileSync(ran, "utf8") : undefined, undefined, "the shell must never see the prompt");
 });
+
+test("a relative AGY_PATH is found from the caller's directory, not the agent's cwd", posixOnly, async (t) => {
+  const { dir, env } = await fakeAgy(t, `console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "ok" } }));`);
+  const cwd = await tempDir(t);
+  const callerDir = process.cwd();
+  process.chdir(dir);
+  t.after(() => process.chdir(callerDir));
+
+  const result = await executeAntigravityAgentNodeSession(params(cwd), { env: { ...env, AGY_PATH: "./agy" }, observationRoot: cwd, timeoutMs: 20_000 });
+  assert.equal(result.rawText, "ok");
+});
