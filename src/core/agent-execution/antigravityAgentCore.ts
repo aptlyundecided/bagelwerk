@@ -476,7 +476,7 @@ export async function executeAntigravityAgentNodeSession(
           tryMirrorStreamChunk(streamWriter, `\n${JSON.stringify(boundedDetail(event))}\n`);
         }
         for (const draft of projectAntigravityEvent(event, stepTexts)) recorder.emit(draft);
-        pendingEventWrites.push(observation.appendNdjson("events.ndjson", { at: now().toISOString(), ...event }));
+        pendingEventWrites.push(observation.appendNdjson("events.ndjson", { at: now().toISOString(), ...event }).catch(() => undefined));
       },
     });
     // An injected runner may only hand stderr back at the end.

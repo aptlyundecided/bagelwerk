@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
@@ -355,4 +355,30 @@ test("a relative AGY_PATH is found from the caller's directory, not the agent's 
 
   const result = await executeAntigravityAgentNodeSession(params(cwd), { env: { ...env, AGY_PATH: "./agy" }, observationRoot: cwd, timeoutMs: 20_000 });
   assert.equal(result.rawText, "ok");
+});
+
+test("a failed events.ndjson write mid-run does not crash the process before agy finishes", async (t) => {
+  const root = await tempDir(t);
+  const findFile = async (dir: string, name: string): Promise<string | undefined> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isFile() && entry.name === name) return full;
+      if (entry.isDirectory()) {
+        const found = await findFile(full, name);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+  const runAntigravityCommand = async (invocation: AntigravityCommandInvocation) => {
+    // Make events.ndjson unwritable (a directory), then keep agy "running" after the failed write.
+    const promptFile = await findFile(root, "prompt.md");
+    assert.ok(promptFile, "prompt.md is written before agy starts");
+    await mkdir(path.join(path.dirname(promptFile), "events.ndjson"));
+    for (const event of events("success-shell.ndjson")) invocation.onEvent(event);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return { exitCode: 0, stderr: "" };
+  };
+  const result = await executeAntigravityAgentNodeSession(params(root), { env: {}, observationRoot: root, runAntigravityCommand });
+  assert.equal(result.rawText, "done");
 });
