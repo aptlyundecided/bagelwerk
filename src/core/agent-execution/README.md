@@ -121,6 +121,43 @@ with no stdin, `cwd` set at spawn, in its own process group. Invariants:
 
 `usage` is the shared `PiAgentUsage` with `cost` all zeros (agy reports no prices). `AGY_PATH` overrides the binary; on Windows it must be `agy.exe`, not a `.cmd`/`.bat` launcher, which is refused because cmd.exe would get the prompt unquoted. Each run starts with a cold cache. The prompt is a command-line argument, so the operating system's argument size limit applies. Tests replay the recorded streams in `fixtures/antigravity/`.
 
+## Antigravity ACP session SDK
+
+The package root exports `openAntigravitySession(options)` and `AntigravitySessionError`. This is a host-facing session handle, separate from print mode and not a selectable Flow runtime. It spawns the unmodified `agy acp` executable directly. The CLI owns credentials, workspace tools, MCP connections, and the persisted session. Install the [official Antigravity CLI with ACP support](https://antigravity.google/docs/cli/acp/) and run `agy acp --login` yourself if signed out. Bagelwerk does not sign in, consume credential URLs, or set up API keys.
+
+```ts
+import { openAntigravitySession, AntigravitySessionError } from "bagelwerk";
+
+const session = await openAntigravitySession({
+  cwd: scratchWorkspace,
+  model: "gemini-4-neon", // ACP model ID; omit to keep the CLI's default
+  thinkingLevel: "low",  // ACP thought_level value; omit to keep the CLI's default
+  // sessionId: persistedId, // omit for a new conversation
+  // mcpServers: [{ name: "host", command: absoluteBridgePath, args: [], env: [] }],
+});
+try {
+  const reply = await session.prompt("Reply exactly: scratch test", {
+    onUpdate(update) {
+      if (update.kind === "message") renderDelta(update.textDelta ?? "");
+    },
+  });
+  // Persist session.sessionId with the host conversation if you want to reopen it later.
+  useReply(reply.text, reply.usage);
+} catch (error) {
+  if (error instanceof AntigravitySessionError) showFailure(error.kind, error.message);
+  else throw error;
+} finally {
+  await session.close();
+}
+```
+
+- **Tools and MCP:** This handle is for hosts that already authorize full workspace tool access. It uses `--dangerously-skip-permissions`; only use it in an appropriate, authorized workspace. It does not proxy/implement filesystem or terminal methods; `agy` runs its own tools. Pass only trusted, host-supplied ACP MCP definitions. The current list is forwarded on **each open**, including resume/load. Stdio uses `{ name, command, args, env: [{name, value}] }`; HTTP and SSE use `{ type, name, url, headers: [{name, value}] }` and require the agent to advertise the respective transport. The SDK does not infer `--process-per-session` from transport; pass `processPerSession: true` explicitly if your CLI build requires it (Google documents it for HTTP). Use a host-owned stdio bridge with builds that do not advertise HTTP.
+- **Resume and configuration:** `sessionId` is opaque. Reopen with the original `cwd`; advertised `session/resume` is preferred, then advertised `session/load`, with history replay omitted from live updates. If neither is advertised or the ID is missing at the agent, the SDK fails instead of silently starting a new conversation. Changing a workspace or per-turn MCP list requires closing and reopening with the current inputs, not changing it on an existing handle. Model selection can change the available thinking levels; the SDK applies them in that order. `capabilities` and `configOptions` expose the supported subset and current select options. `systemPrompt: { mode: "append" | "override", content: [{ type: "text", text }] }` requires explicit support for the chosen mode. There is no automatic fallback into user text.
+- **Updates and result:** `onUpdate` on the open and/or prompt can stream projected `AgentRunEvent`s, plus `textDelta` for exact message and reasoning deltas. Tool updates report IDs, kinds, titles and phases, not raw tool I/O. Context-window `usage_update` metrics are separate from optional per-turn `AgentTokenUsage` in the result. Only `end_turn` with nonblank text resolves `{text, stopReason, usage?}`. Limits, refusal, cancellation, disconnect, and malformed or empty replies reject; do not treat already streamed text as success. Observer failures do not break a turn.
+- **Lifetime and errors:** One prompt at a time. A prompt-level `signal` cancels only that turn; the handle can be reused if the CLI acknowledged cancellation. The open-level `signal` closes the whole handle. `close()` is idempotent. Startup (default 30s), turns (30min), and the shutdown grace (2s) are finite and configurable with `startupTimeoutMs`, `turnTimeoutMs`, and `killGraceMs`. Bagelwerk attempts the protocol operation before replacing a nonresponsive connection with bounded process teardown; it never targets other `agy` sessions. Check `error.kind` at both open and prompt. `antigravity_auth_required` carries `signInCommand: "agy acp --login"`; raw JSON-RPC errors and stderr are not forwarded or logged by Bagelwerk.
+
+`antigravitySession.ts` owns the session and update projection; `antigravityAcpTransport.ts` handles stdio and the child lifetime. `antigravitySession.test.ts` uses a fake ACP child, including the documented ACP authentication error, without touching profiles or calling models. Live verification requires an explicit scratch-workspace run with the official CLI.
+
 ## Claude Code harness additions
 
 `executeClaudeCodeAgentNodeSession` keeps its existing contract and adds: `dontAsk` permission mode (deny anything not pre-approved, for unattended scoped runs), `disallowedTools`, `extraArgs` (for example `--settings <json>` with a sandbox block, `--strict-mcp-config`), `deps.signal`, `deps.timeoutMs`, `deps.observationRoot`, `deps.onRunEvent`, native result fields `tokenUsage`, `costUsd`, `numTurns`, `sessionId`, `resultText`, and `outputSchema` → `structured` (see above). The prompt is placed after `--` so it can never be parsed as a tool name. `extraArgs` may not contain `--json-schema`; pass `outputSchema`. Claude Code's StructuredOutput tool works under `dontAsk` without being added to `allowedTools`.

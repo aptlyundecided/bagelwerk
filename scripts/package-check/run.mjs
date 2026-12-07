@@ -24,13 +24,13 @@ if (publishedFlag !== -1 && !/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(published ?? "")) 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const work = mkdtempSync(join(os.tmpdir(), "bagelwerk-package-check-"));
 
-function installAndRunConsumer(installArgs) {
+function installAndRunConsumer(installArgs, args = []) {
   const consumer = join(work, "consumer");
   mkdirSync(consumer);
   writeFileSync(join(consumer, "package.json"), JSON.stringify({ name: "bagelwerk-package-consumer", private: true, type: "module" }));
   copyFileSync(join(__dirname, "consumer.mjs"), join(consumer, "consumer.mjs"));
   execFileSync(npm, ["install", "--no-audit", "--no-fund", "--ignore-scripts", ...installArgs], { cwd: consumer, stdio: "inherit" });
-  execFileSync(process.execPath, ["consumer.mjs"], { cwd: consumer, stdio: "inherit" });
+  execFileSync(process.execPath, ["consumer.mjs", ...args], { cwd: consumer, stdio: "inherit" });
 }
 
 try {
@@ -50,7 +50,7 @@ try {
     if (missing.length) throw new Error(`Tarball is missing runtime files:\n${missing.join("\n")}`);
     console.log(`${pack.filename}: ${files.length} files, ${(pack.size / 1024).toFixed(0)} kB packed`);
 
-    installAndRunConsumer([join(work, pack.filename)]);
+    installAndRunConsumer([join(work, pack.filename)], ["--check-antigravity"]);
     console.log("package check passed");
   }
 } finally {

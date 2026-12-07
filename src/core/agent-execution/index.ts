@@ -1,5 +1,6 @@
 export * from "./agentConcurrencyGate";
 export * from "./agentRunEvents";
+export * from "./antigravitySession";
 export * from "./codexAgentCore";
 export * from "./nodeObservability";
 export * from "./piAgentCore";
