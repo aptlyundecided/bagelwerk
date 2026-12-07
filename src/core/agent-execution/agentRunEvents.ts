@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { StringDecoder } from "node:string_decoder";
 
 /**
  * Harness-neutral observability vocabulary for one agent run.
@@ -258,7 +259,17 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
     child.stdin?.on("error", () => { /* child may exit before reading stdin */ });
 
     const rl = createInterface({ input: child.stdout!, crlfDelay: Infinity });
-    rl.on("line", (line: string) => {
+    // The exit drain destroys stdout without an 'end', so readline never flushes an
+    // unterminated last line; keep our own copy of it to deliver on close.
+    const stdoutDecoder = new StringDecoder("utf8");
+    let stdoutTail = "";
+    let stdoutEnded = false;
+    child.stdout!.on("data", (chunk: Buffer | string) => {
+      const text = stdoutTail + (typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk));
+      stdoutTail = text.slice(Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r")) + 1);
+    });
+    child.stdout!.once("end", () => { stdoutEnded = true; });
+    const onLine = (line: string) => {
       const trimmed = line.trim();
       if (!trimmed) return;
       let parsed: unknown;
@@ -273,7 +284,8 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
       } else {
         try { params.onTextLine?.(trimmed); } catch { /* observability only */ }
       }
-    });
+    };
+    rl.on("line", onLine);
 
     child.once("error", (error) => {
       if (settled) return;
@@ -297,6 +309,7 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
       settled = true;
       cleanup();
       rl.close();
+      if (!stdoutEnded && stdoutTail) onLine(stdoutTail);
       resolve({ exitCode: code, signal, stderrTail, timedOut, aborted });
     });
 

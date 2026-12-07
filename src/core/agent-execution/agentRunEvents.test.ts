@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AgentRunError, classifyAgentFailure, failureClassForReason, readStructuredReply, type AgentRunErrorReason } from "./agentRunEvents";
+import { AgentRunError, classifyAgentFailure, failureClassForReason, readStructuredReply, runJsonlProcess, type AgentRunErrorReason } from "./agentRunEvents";
 
 test("every harness reason maps to transport except unreadable output, which is a contract failure", () => {
   const transport: AgentRunErrorReason[] = ["timeout", "aborted", "exit", "spawn", "http", "empty-output", "truncated"];
@@ -30,4 +30,19 @@ test("readStructuredReply rejects prose around JSON and empty replies instead of
   const trailing = readStructuredReply('{"op":"report"}\n\nBased on my investigation...');
   assert.equal(trailing.ok, false);
   assert.deepEqual(readStructuredReply("  "), { ok: false, issue: "the reply was empty" });
+});
+
+test("runJsonlProcess keeps an unterminated last line when a leftover process forces the exit drain", { skip: process.platform === "win32" }, async () => {
+  const seen: Array<Record<string, unknown>> = [];
+  const script = 'printf \'{"event":"init"}\\n\'; sleep 30 & printf \'{"event":"result"}\'';
+  const result = await runJsonlProcess({
+    command: "sh",
+    args: ["-c", script],
+    cwd: process.cwd(),
+    env: process.env,
+    exitDrainMs: 200,
+    onJson: (value) => seen.push(value),
+  });
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(seen, [{ event: "init" }, { event: "result" }]);
 });
