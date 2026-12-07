@@ -119,7 +119,7 @@ with no stdin, `cwd` set at spawn, in its own process group. Invariants:
 - **It never waits forever.** `deps.timeoutMs` (default 30 minutes) is sent as `--print-timeout`, and the process group is killed `deps.killGraceMs` (default 15s) later. Output held open by a process agy left behind is dropped 2s after agy exits.
 - **Signed out means stop.** A signed-out agy prints a sign-in link and waits, so the run is killed as soon as that prompt ("Authentication required. Please visit the URL to log in") starts a stderr line and throws `AntigravityAuthRequiredError` (`kind: "antigravity_auth_required"`, also written to `failure.json`). The sign-in link is not kept in artifacts.
 
-`usage` is the shared `PiAgentUsage` with `cost` all zeros (agy reports no prices). `AGY_PATH` overrides the binary. Each run starts with a cold cache. The prompt is a command-line argument, so the operating system's argument size limit applies. Tests replay the recorded streams in `fixtures/antigravity/`.
+`usage` is the shared `PiAgentUsage` with `cost` all zeros (agy reports no prices). `AGY_PATH` overrides the binary; on Windows it must be `agy.exe`, not a `.cmd`/`.bat` launcher, which is refused because cmd.exe would get the prompt unquoted. Each run starts with a cold cache. The prompt is a command-line argument, so the operating system's argument size limit applies. Tests replay the recorded streams in `fixtures/antigravity/`.
 
 ## Claude Code harness additions
 

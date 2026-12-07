@@ -324,6 +324,10 @@ export function buildAntigravityArgs(params: Pick<AntigravityCommandInvocation, 
 }
 
 async function defaultRunAntigravityCommand(params: AntigravityCommandInvocation): Promise<AntigravityCommandResult> {
+  // [@agents-focus] The prompt goes on agy's command line. runJsonlProcess starts a .cmd/.bat through cmd.exe, which joins the args unquoted (shell characters in the prompt run on the host, newlines cut it off) and kills only cmd.exe on abort, so refuse those launchers.
+  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(params.agentPath)) {
+    throw new Error(`${AGY_PATH_ENV} points at a .cmd/.bat launcher (${params.agentPath}); agy must be started directly, so point ${AGY_PATH_ENV} at agy.exe`);
+  }
   const result = await runJsonlProcess({
     command: params.agentPath,
     args: buildAntigravityArgs(params),

@@ -307,3 +307,30 @@ console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", respo
 test("a missing agy binary is a spawn failure", async (t) => {
   await expectFailure(t, { env: { AGY_PATH: "/nonexistent/agy" } }, "spawn");
 });
+
+test("refuses a .cmd/.bat AGY_PATH on Windows instead of handing the prompt to cmd.exe", posixOnly, async (t) => {
+  // Stand in for Windows: Node then starts a .cmd through process.env.comspec with the args joined unquoted.
+  const dir = await tempDir(t);
+  const shell = path.join(dir, "fake-cmd");
+  const ran = path.join(dir, "shell-command-line.txt");
+  await writeFile(shell, `#!/bin/sh\nprintf '%s' "$*" > ${JSON.stringify(ran)}\n`, "utf8");
+  await chmod(shell, 0o755);
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const comspec = process.env.comspec;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  process.env.comspec = shell;
+  t.after(() => {
+    Object.defineProperty(process, "platform", platform);
+    if (comspec === undefined) delete process.env.comspec;
+    else process.env.comspec = comspec;
+  });
+
+  await assert.rejects(
+    executeAntigravityAgentNodeSession(
+      { ...params(dir), prompt: "Fix the login bug & report back" },
+      { env: { ...process.env, AGY_PATH: "C:\\Program Files\\agy\\agy.cmd" }, observationRoot: dir, timeoutMs: 5000 },
+    ),
+    (error) => error instanceof AgentRunError && error.reason === "spawn" && /\.cmd\/\.bat launcher/.test(error.message),
+  );
+  assert.equal(existsSync(ran) ? readFileSync(ran, "utf8") : undefined, undefined, "the shell must never see the prompt");
+});
