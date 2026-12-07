@@ -1,0 +1,15 @@
+# Antigravity CLI fixtures
+
+Output recorded from `agy` 1.5.25 on macOS (2026-12-06) with `--output-format stream-json`. Local paths are replaced with `/workspace`.
+
+| File | Run |
+|---|---|
+| `success-shell.ndjson` | One shell command, then a reply (SUCCESS, exit 0) |
+| `success-tools.ndjson` | Reply text, a file write, a failing command and a passing one (SUCCESS, exit 0) |
+| `error-bad-model.*` | Unknown `--model` (ERROR, exit 1) |
+| `print-timeout.*` | `--print-timeout 3s` on a long job (ERROR, exit 3) |
+| `auth-required.stderr.txt` | Signed out with stdin ignored; agy then waits forever. The sign-in link's parameters are redacted. Recorded with `--output-format json`, not `stream-json`. |
+
+The missing-result case is `success-shell.ndjson` without its last line.
+
+To record more, run `agy` with stdin ignored and your own kill timeout. A signed-out run never exits.

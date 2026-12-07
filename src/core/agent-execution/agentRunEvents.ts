@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { StringDecoder } from "node:string_decoder";
 
 /**
  * Harness-neutral observability vocabulary for one agent run.
@@ -11,7 +12,7 @@ import { createInterface } from "node:readline";
  * stream stays in the Node observation directory for anything the summary drops.
  */
 
-export type AgentHarnessId = "codex" | "claude-code" | "ollama";
+export type AgentHarnessId = "codex" | "claude-code" | "ollama" | "antigravity";
 
 export type AgentRunEventKind =
   | "session"
@@ -185,6 +186,10 @@ export type JsonlProcessParams = {
   env: NodeJS.ProcessEnv;
   /** Written to stdin then closed. When omitted stdin is closed immediately. */
   stdin?: string;
+  /** Give the child no stdin at all, instead of a pipe that is closed. */
+  ignoreStdin?: boolean;
+  /** Stop reading this long after the child exits, even if a process it left behind still holds its output open. */
+  exitDrainMs?: number;
   signal?: AbortSignal;
   timeoutMs?: number;
   onJson: (value: Record<string, unknown>) => void;
@@ -215,7 +220,7 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
     const child = spawn(params.command, params.args, {
       cwd: params.cwd,
       env: params.env,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: [params.ignoreStdin ? "ignore" : "pipe", "pipe", "pipe"],
       detached: posix,
       ...(!posix && /\.(cmd|bat)$/i.test(params.command) ? { shell: true } : {}),
     });
@@ -225,6 +230,7 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
     let timedOut = false;
     let aborted = false;
     let settled = false;
+    let drainTimer: NodeJS.Timeout | undefined;
 
     const kill = () => {
       try {
@@ -241,18 +247,35 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
 
     const cleanup = () => {
       if (timer) clearTimeout(timer);
+      if (drainTimer) clearTimeout(drainTimer);
       params.signal?.removeEventListener("abort", onAbort);
     };
 
-    child.stderr.on("data", (chunk: Buffer | string) => {
+    child.stderr!.on("data", (chunk: Buffer | string) => {
       const text = chunk.toString();
       stderrTail = (stderrTail + text).slice(-maxTail);
       try { params.onStderr?.(text); } catch { /* observability only */ }
     });
-    child.stdin.on("error", () => { /* child may exit before reading stdin */ });
+    child.stdin?.on("error", () => { /* child may exit before reading stdin */ });
 
-    const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    rl.on("line", (line: string) => {
+    const rl = createInterface({ input: child.stdout!, crlfDelay: Infinity });
+    // The exit drain destroys stdout without an 'end', so readline never flushes an
+    // unterminated last line. Track that line only when the exit drain is enabled,
+    // scanning each chunk once even if a JSON event spans many chunks.
+    let stdoutTail: string[] = [];
+    let stdoutEnded = false;
+    if (params.exitDrainMs !== undefined) {
+      const stdoutDecoder = new StringDecoder("utf8");
+      child.stdout!.on("data", (chunk: Buffer | string) => {
+        const text = typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
+        const lastBreak = Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r"));
+        if (lastBreak >= 0) stdoutTail = [];
+        const tail = text.slice(lastBreak + 1);
+        if (tail) stdoutTail.push(tail);
+      });
+      child.stdout!.once("end", () => { stdoutEnded = true; });
+    }
+    const onLine = (line: string) => {
       const trimmed = line.trim();
       if (!trimmed) return;
       let parsed: unknown;
@@ -267,7 +290,8 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
       } else {
         try { params.onTextLine?.(trimmed); } catch { /* observability only */ }
       }
-    });
+    };
+    rl.on("line", onLine);
 
     child.once("error", (error) => {
       if (settled) return;
@@ -275,16 +299,28 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
       cleanup();
       reject(error);
     });
+    if (params.exitDrainMs !== undefined) {
+      child.once("exit", () => {
+        // Past this point the run is over: no later timer may call it a timeout.
+        if (timer) clearTimeout(timer);
+        drainTimer = setTimeout(() => {
+          kill();
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }, params.exitDrainMs);
+      });
+    }
     child.once("close", (code, signal) => {
       if (settled) return;
       settled = true;
       cleanup();
       rl.close();
+      if (!stdoutEnded && stdoutTail.length > 0) onLine(stdoutTail.join(""));
       resolve({ exitCode: code, signal, stderrTail, timedOut, aborted });
     });
 
-    if (params.stdin !== undefined) child.stdin.end(params.stdin);
-    else child.stdin.end();
+    if (params.stdin !== undefined) child.stdin?.end(params.stdin);
+    else child.stdin?.end();
   });
 }
 
