@@ -260,15 +260,21 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
 
     const rl = createInterface({ input: child.stdout!, crlfDelay: Infinity });
     // The exit drain destroys stdout without an 'end', so readline never flushes an
-    // unterminated last line; keep our own copy of it to deliver on close.
-    const stdoutDecoder = new StringDecoder("utf8");
-    let stdoutTail = "";
+    // unterminated last line. Track that line only when the exit drain is enabled,
+    // scanning each chunk once even if a JSON event spans many chunks.
+    let stdoutTail: string[] = [];
     let stdoutEnded = false;
-    child.stdout!.on("data", (chunk: Buffer | string) => {
-      const text = stdoutTail + (typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk));
-      stdoutTail = text.slice(Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r")) + 1);
-    });
-    child.stdout!.once("end", () => { stdoutEnded = true; });
+    if (params.exitDrainMs !== undefined) {
+      const stdoutDecoder = new StringDecoder("utf8");
+      child.stdout!.on("data", (chunk: Buffer | string) => {
+        const text = typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
+        const lastBreak = Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r"));
+        if (lastBreak >= 0) stdoutTail = [];
+        const tail = text.slice(lastBreak + 1);
+        if (tail) stdoutTail.push(tail);
+      });
+      child.stdout!.once("end", () => { stdoutEnded = true; });
+    }
     const onLine = (line: string) => {
       const trimmed = line.trim();
       if (!trimmed) return;
@@ -309,7 +315,7 @@ export function runJsonlProcess(params: JsonlProcessParams): Promise<JsonlProces
       settled = true;
       cleanup();
       rl.close();
-      if (!stdoutEnded && stdoutTail) onLine(stdoutTail);
+      if (!stdoutEnded && stdoutTail.length > 0) onLine(stdoutTail.join(""));
       resolve({ exitCode: code, signal, stderrTail, timedOut, aborted });
     });
 
