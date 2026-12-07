@@ -163,6 +163,22 @@ test("a missing result fails whatever the exit code", async (t) => {
   await expectFailure(t, { runAntigravityCommand: runAntigravityCommand(1) }, "exit");
 });
 
+test("a caller abort after a SUCCESS result keeps the reply; before a result it is a cancel", async (t) => {
+  // agy has written its result and exited, but stdout stays open (drain window) when the caller aborts.
+  const abortAfter = (count: number) => {
+    const caller = new AbortController();
+    const runAntigravityCommand = async (invocation: AntigravityCommandInvocation) => {
+      for (const event of events("success-shell.ndjson").slice(0, count)) invocation.onEvent(event);
+      caller.abort();
+      return { exitCode: 0, stderr: "" };
+    };
+    return { runAntigravityCommand, signal: caller.signal };
+  };
+  const result = await execute(t, abortAfter(Infinity));
+  assert.equal(result.rawText, "done");
+  await expectFailure(t, abortAfter(-1), "aborted");
+});
+
 test("a sign-in prompt on stderr aborts the run at once with antigravity_auth_required", async (t) => {
   let abortedOnPrompt = false;
   const error = await expectFailure(t, {

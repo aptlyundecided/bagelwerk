@@ -472,7 +472,8 @@ export async function executeAntigravityAgentNodeSession(
     stderr ||= command.stderr;
     await Promise.allSettled(pendingEventWrites);
 
-    if (deps.signal?.aborted) throw failure("aborted", "Antigravity run was cancelled", command.exitCode);
+    // A SUCCESS result already in hand wins over a caller abort that lands during the exit-to-close drain.
+    if (deps.signal?.aborted && finalResult?.status !== "SUCCESS") throw failure("aborted", "Antigravity run was cancelled", command.exitCode);
     if (authRequired || (!finalResult && AUTH_REQUIRED_STDERR.test(stderr))) throw authFailure(command.exitCode);
     if (finalResult?.status !== "SUCCESS" && AUTH_FAILED_RESULT.test(finalResult?.error ?? "")) throw authFailure(command.exitCode);
     if (command.exitCode === EXIT_PRINT_TIMEOUT || finalResult?.finished_reason === "print_timeout" || (command.timedOut && !finalResult)) {
