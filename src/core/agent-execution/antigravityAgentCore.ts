@@ -407,6 +407,8 @@ export async function executeAntigravityAgentNodeSession(
   let streamedText = "";
   let eventCount = 0;
   let stderr = "";
+  // True when the kept stderr tail was cut mid-line, so its first line is not a start of line.
+  let stderrCutMidLine = false;
   let authRequired = false;
   let mirroredEndsWithNewline = true;
 
@@ -432,6 +434,11 @@ export async function executeAntigravityAgentNodeSession(
       tokenUsage: tokenUsage(),
       rawText: (finalResult?.response || streamedText).trim() || undefined,
     });
+  const signInPromptOnStderr = () => {
+    const newline = stderrCutMidLine ? stderr.indexOf("\n") : -1;
+    if (stderrCutMidLine && newline < 0) return false;
+    return AUTH_REQUIRED_STDERR.test(stderr.slice(newline + 1));
+  };
   const authFailure = (exitCode?: number | null) =>
     new AntigravityAuthRequiredError({
       observationDir: observation.artifactDir,
@@ -450,8 +457,10 @@ export async function executeAntigravityAgentNodeSession(
       killAfterMs,
       signal: controller.signal,
       onStderr: (chunk) => {
-        stderr = (stderr + chunk).slice(-16000);
-        if (!authRequired && !finalResult && AUTH_REQUIRED_STDERR.test(stderr)) {
+        const joined = stderr + chunk;
+        stderr = joined.slice(-16000);
+        if (joined.length > stderr.length) stderrCutMidLine = joined[joined.length - stderr.length - 1] !== "\n";
+        if (!authRequired && !finalResult && signInPromptOnStderr()) {
           authRequired = true;
           controller.abort();
         }
@@ -485,7 +494,7 @@ export async function executeAntigravityAgentNodeSession(
 
     // A SUCCESS result already in hand wins over a caller abort that lands during the exit-to-close drain.
     if (deps.signal?.aborted && finalResult?.status !== "SUCCESS") throw failure("aborted", "Antigravity run was cancelled", command.exitCode);
-    if (authRequired || (!finalResult && AUTH_REQUIRED_STDERR.test(stderr))) throw authFailure(command.exitCode);
+    if (authRequired || (!finalResult && signInPromptOnStderr())) throw authFailure(command.exitCode);
     if (finalResult?.status !== "SUCCESS" && AUTH_FAILED_RESULT.test(finalResult?.error ?? "")) throw authFailure(command.exitCode);
     if (command.exitCode === EXIT_PRINT_TIMEOUT || finalResult?.finished_reason === "print_timeout" || (command.timedOut && !finalResult)) {
       throw failure("timeout", `Antigravity reached the ${Math.round(timeoutMs / 1000)}s limit`, command.exitCode);

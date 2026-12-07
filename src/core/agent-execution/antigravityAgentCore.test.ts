@@ -238,6 +238,14 @@ test("an 'authentication required' line from a process agy started does not stop
   }
 });
 
+test("a sign-in phrase mid-line where the kept stderr tail is cut does not stop a run", async (t) => {
+  // Only the last 16000 characters of stderr are kept; the cut can land just before the phrase on a longer line.
+  const phrase = "Authentication required. Please visit the URL to log in to the registry";
+  const stderr = `${"x".repeat(20_000)}mcp server x: ${phrase}\n${"y".repeat(16_000 - phrase.length - 1)}`;
+  const result = await execute(t, { runAntigravityCommand: replay({ stream: "success-shell.ndjson", stderr, exitCode: 0 }) });
+  assert.equal(result.rawText, "done");
+});
+
 // The tests below use the real command runner against a stand-in `agy` executable.
 const posixOnly = { skip: process.platform === "win32" };
 
