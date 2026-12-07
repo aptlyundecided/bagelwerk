@@ -135,6 +135,22 @@ test("gates optional capabilities and forwards caller-owned system instructions"
   await assert.rejects((await fixture(t)).open({ model: "not-a-model" }), isError("unsupported"));
 });
 
+test("uses the Antigravity append extension on new and resumed ACP sessions when advertised", async (t) => {
+  const fake = await fixture(t, "vendor-append");
+  const systemPrompt = { mode: "append" as const, content: [{ type: "text" as const, text: "First" }, { type: "text" as const, text: "Second" }] };
+  const first = await fake.open({ systemPrompt });
+  assert.equal(first.capabilities.appendSystemPrompt, true);
+  assert.equal(first.capabilities.overrideSystemPrompt, false);
+  await first.close();
+  const resumed = await fake.open({ systemPrompt, sessionId: first.sessionId });
+  await resumed.close();
+  const wire = await fake.wire();
+  const vendor = { antigravity: { systemPrompt: { append: "First\n\nSecond" } } };
+  assert.deepEqual(wire.find(({ method }) => method === "session/new").params, { cwd: fake.cwd, mcpServers: [], _meta: vendor });
+  assert.deepEqual(wire.find(({ method }) => method === "session/resume").params, { cwd: fake.cwd, mcpServers: [], sessionId: first.sessionId, _meta: vendor });
+  await assert.rejects(fake.open({ systemPrompt: { ...systemPrompt, mode: "override" } }), isError("unsupported"));
+});
+
 test("isolates documented ACP sign-in errors and never forwards auth URLs", async (t) => {
   const fake = await fixture(t, "signed-out");
   await assert.rejects(fake.open(), (error: unknown) => {

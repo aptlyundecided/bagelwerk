@@ -40,6 +40,7 @@ rl.on("line", (line) => {
       agentCapabilities: {
         ...(scenario !== "no-resume" ? { loadSession: true, sessionCapabilities } : {}),
         ...(scenario === "http-and-system" ? { mcpCapabilities: { http: true }, sessionCapabilities: { ...sessionCapabilities, systemPrompt: { mode: { override: {} } } } } : {}),
+        ...(scenario === "vendor-append" ? { _meta: { antigravity: { systemPrompt: { append: true } } } } : {}),
       },
     });
   } else if (["session/new", "session/load", "session/resume"].includes(method)) {

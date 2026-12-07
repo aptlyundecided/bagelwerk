@@ -104,6 +104,11 @@ function timeoutValue(value: number | undefined, fallback: number, name: string)
   return value;
 }
 
+function advertisesAntigravityAppend(caps: Obj | undefined): boolean {
+  const vendor = asObject(asObject(caps?._meta)?.antigravity);
+  return asObject(vendor?.systemPrompt)?.append === true;
+}
+
 function capabilityState(value: unknown): AntigravitySessionCapabilities {
   const caps = asObject(value);
   const session = asObject(caps?.sessionCapabilities);
@@ -115,7 +120,7 @@ function capabilityState(value: unknown): AntigravitySessionCapabilities {
     closeSession: !!asObject(session?.close),
     mcpHttp: mcp?.http === true,
     mcpSse: mcp?.sse === true,
-    appendSystemPrompt: !!system,
+    appendSystemPrompt: !!system || advertisesAntigravityAppend(caps),
     overrideSystemPrompt: !!asObject(asObject(system?.mode)?.override),
   };
 }
@@ -363,7 +368,12 @@ export async function openAntigravitySession(options: OpenAntigravitySessionOpti
     }
     const method = sessionId ? capabilities.resumeSession ? "session/resume" : capabilities.loadSession ? "session/load" : undefined : "session/new";
     if (!method) throw unsupported("Antigravity does not advertise ACP session resume or load.");
-    const opened = await transport.request(method, { cwd, mcpServers, ...(sessionId ? { sessionId } : {}), ...(systemPrompt ? { systemPrompt } : {}) });
+    const standardSystemPrompt = asObject(asObject(asObject(init.agentCapabilities)?.sessionCapabilities)?.systemPrompt);
+    // agy 1.5.25 negotiates its vendor append extension rather than the standard ACP field.
+    const promptParams = !systemPrompt ? {} : standardSystemPrompt ? { systemPrompt } : {
+      _meta: { antigravity: { systemPrompt: { append: systemPrompt.content.map((block) => block.text).join("\n\n") } } },
+    };
+    const opened = await transport.request(method, { cwd, mcpServers, ...(sessionId ? { sessionId } : {}), ...promptParams });
     if (!sessionId && typeof opened.sessionId === "string" && opened.sessionId.trim()) sessionId = opened.sessionId;
     if (!sessionId || (opened.sessionId !== undefined && opened.sessionId !== sessionId)) {
       throw new AntigravitySessionError("protocol", "Antigravity did not return the expected ACP session ID.");
