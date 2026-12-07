@@ -11,6 +11,8 @@ export {
   executeClaudeCodeAgentNodeSession,
   executeCodexAgentNodeSession,
   executeOllamaChatNodeSession,
+  openAntigravitySession,
+  AntigravitySessionError,
   AgentRunError,
   classifyAgentFailure,
   failureClassForReason,
@@ -23,6 +25,16 @@ export type {
   StructuredReplyRead,
   OllamaChatNodeSessionParams,
   OllamaChatNodeSessionResult,
+  OpenAntigravitySessionOptions,
+  AntigravitySession,
+  AntigravitySessionCapabilities,
+  AntigravitySessionConfigOption,
+  AntigravitySessionErrorKind,
+  AntigravitySessionUpdate,
+  AntigravityMcpServer,
+  AntigravitySystemPrompt,
+  AntigravityPromptOptions,
+  AntigravityPromptResult,
 } from "./agent-execution";
 export * from "./flow-workbench";
 export * from "./flow-runner";

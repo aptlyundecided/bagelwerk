@@ -52,7 +52,7 @@ For an exact execution, keep `executionReferenceFromRun(result.run)` and use `re
 
 For optional local telemetry, pass `createExecutionObserver({ socketPath, executionId, childEventSources }).onEvent` to the runner and call the observer's `close()` in a `finally` block. Supply the same execution ID to your listener; it correlates telemetry and does not replace the durable execution reference. Events and idle heartbeats are versioned NDJSON with a sequence number. A missing or stalled listener loses frames, never work. Only opt in to child-event sources whose payloads you intend to expose to that local listener. Put the socket in a user-private directory.
 
-`npm run package:check` packs the tarball, refuses files that should not ship, installs it into an empty folder and runs a Flow there with no model calls. Run it before publishing. `npm run package:check -- --published <version>` runs the same Flow against a version installed from npm. Every version merged into `main` is published; see [Publishing to npm after a merge](changelog/about.md#publishing-to-npm-after-a-merge).
+`npm run package:check` packs the tarball, refuses files that should not ship, installs it into an empty folder, verifies the Antigravity SDK export, and runs a Flow there with no model calls. Run it before publishing. `npm run package:check -- --published <version>` runs the same Flow against a version installed from npm. Every version merged into `main` is published; see [Publishing to npm after a merge](changelog/about.md#publishing-to-npm-after-a-merge).
 
 ## 🛠️ Usage & Validation
 
@@ -77,7 +77,7 @@ npm run flow:tour -- --present --live       # same tour, stepped one Node at a t
 ```
 > **Note**: Live runs are opt-in. Please confirm your credentials, provider/model defaults, and target Flow before running. The narrated `npm run flow:tour -- --present --auto` playthrough is model-free (a dry-run); add `--live` to either `--present` form to spend model quota on the agent-note beats.
 
-> **Unsupported provider — Agy**: We do **not** support the **Agy** agent provider. Its terminal execution is too unreliable for dependable Flow/Node runs. Use a supported provider instead.
+> **Antigravity**: `openAntigravitySession` from `bagelwerk` embeds the official `agy acp` CLI in an authorized host. It is not a selectable Flow/Node runtime. See the [session SDK guide](src/core/agent-execution/README.md#antigravity-acp-session-sdk).
 
 ### External Flow Libraries *(Experimental)*
 Scaffold your own Flow, then run it through the **Flow Supervisor** — the recommended runner, which guards the target workspace and writes a reliability report (health, metrics, fragility signals, remedy recommendations):

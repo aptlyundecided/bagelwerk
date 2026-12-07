@@ -8,14 +8,19 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { records, runFlowRunnerFlow, runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess, executionReferenceFromRun, readExecutionOutput, ExecutionOutputMissingError } from "bagelwerk";
+import * as bagelwerk from "bagelwerk";
 import { readAcceptedArtifactText, resolveRunDir, writeArtifactFile } from "bagelwerk/runtime";
 
 process.env.BAGELWERK_RECORDS = "off";
 const require = createRequire(import.meta.url);
+const { records, runFlowRunnerFlow, runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess, executionReferenceFromRun, readExecutionOutput, ExecutionOutputMissingError } = bagelwerk;
 
 for (const [name, value] of Object.entries({ runFlowRunnerNode, executeClaudeCodeAgentNodeSession, runJsonlProcess, redactJson: records.redactJson })) {
   assert.equal(typeof value, "function", `${name} is exported`);
+}
+if (process.argv.includes("--check-antigravity")) {
+  assert.equal(typeof bagelwerk.openAntigravitySession, "function", "openAntigravitySession is exported");
+  await assert.rejects(bagelwerk.openAntigravitySession({ cwd: "" }), bagelwerk.AntigravitySessionError);
 }
 assert.throws(() => require.resolve("bagelwerk/dist/core/flow-runner/index.js"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 assert.ok(require.resolve("bagelwerk/flow-runner-cli").endsWith(path.join("dist", "tools", "flow-runner", "flowRunnerCli.js")));
