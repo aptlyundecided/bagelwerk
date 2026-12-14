@@ -12,6 +12,10 @@ import { nextResolvedNodePath, nodeTreeRecord } from "../traversal/runTree";
 import type { FlowRunnerFlowRunResult, FlowRunnerNodeRunResult, RunResolvedFlowRunnerParams } from "../api/contracts";
 
 export async function runResolvedFlowRunnerFlow<TInput>(params: RunResolvedFlowRunnerParams<TInput>): Promise<FlowRunnerFlowRunResult<TInput>> {
+  const limitedNodes = Object.values(params.resolvedFlow.resolved.nodesByPath).filter((node) => node.visitLimit);
+  if (limitedNodes.length > 0 && !params.iteration?.allowCycles) {
+    throw new Error(`Flow '${params.resolvedFlow.resolved.rootFlowId}' declares visitLimit on ${limitedNodes.map((node) => `'${node.qualifiedPath}'`).join(", ")}; per-node limits need loops, so pass iteration: { allowCycles: true }.`);
+  }
   const plan = params.executionPlan ?? { kind: "whole-flow" };
   const mode = plan.kind === "prefix" ? "prefix" : plan.kind === "lanes" ? "lanes" : "whole-flow";
   const artifactRoot = path.resolve(params.artifactRoot ?? defaultFlowRunnerArtifactRoot({ flowId: params.resolvedFlow.resolved.rootFlowId }));
@@ -69,6 +73,24 @@ export async function runResolvedFlowRunnerFlow<TInput>(params: RunResolvedFlowR
     const treeNode = nodeTreeRecord(run);
     treeNodes.push(treeNode);
     return treeNode;
+  }
+
+  // Per-node routing limit (`visitLimit`): entering a node that already ran `max` times goes to its `to` node instead.
+  // Normal routing, never an error; the run-wide watchdog in runLinear is the separate property that throws.
+  function routeThroughVisitLimits(args: { from: string; next: string; visitsByNode: Map<string, number>; allowedNodePaths?: Set<string> }): string {
+    let target = args.next;
+    const seen = new Set<string>();
+    while (true) {
+      const limit = params.resolvedFlow.resolved.nodesByPath[target]?.visitLimit;
+      if (!limit || (args.visitsByNode.get(target) ?? 0) < limit.max) return target;
+      if (seen.has(target)) throw new Error(`Flow Runner found visitLimit targets that route in a circle through '${target}'.`);
+      seen.add(target);
+      forwardEvent({
+        type: "visit-limit-routed", flowId: params.resolvedFlow.resolved.rootFlowId, sessionId: params.sessionId,
+        fromQualifiedNodePath: args.from, limitedQualifiedNodePath: target, toQualifiedNodePath: limit.toQualifiedPath, max: limit.max, at: new Date().toISOString(),
+      });
+      target = limit.toQualifiedPath;
+    }
   }
 
   async function runLinear(startNodePath: string, options: { stopAfter?: string; allowedNodePaths?: Set<string> } = {}): Promise<FlowRunnerRunTreeNode[]> {
@@ -137,7 +159,7 @@ export async function runResolvedFlowRunnerFlow<TInput>(params: RunResolvedFlowR
         status: treeNode.status,
         input: params.input,
       });
-      current = next;
+      current = next ? routeThroughVisitLimits({ from: current, next, visitsByNode, allowedNodePaths: options.allowedNodePaths }) : next;
     }
     return localNodes;
   }

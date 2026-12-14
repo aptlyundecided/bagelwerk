@@ -5,6 +5,7 @@ export {
   type ConfiguredFlowEdge,
   type ConfiguredFlowNodeAcceptedArtifactRef,
   type ConfiguredFlowNodeRef,
+  type ConfiguredFlowNodeVisitLimit,
   type ConfiguredFlowSpec,
   type ConfiguredFlowWorkspaceSpec,
 } from "./configuredFlow";

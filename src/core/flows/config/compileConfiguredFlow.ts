@@ -1,8 +1,9 @@
 import type { NodeRunnerSpec } from "../../nodes/graph";
+import { edgeVerdictMatches, readNodeVerdict } from "../../nodes/graph";
 import type { NodeRegistry } from "../../nodes/config";
 import { requireNodeTypeEntry } from "../../nodes/config";
 import type { ConfiguredNodeSpec } from "../../nodes/config";
-import type { ConfiguredFlowEdge, ConfiguredFlowNodeAcceptedArtifactRef, ConfiguredFlowSpec } from "./configuredFlow";
+import type { ConfiguredFlowEdge, ConfiguredFlowNodeAcceptedArtifactRef, ConfiguredFlowNodeRef, ConfiguredFlowSpec } from "./configuredFlow";
 import { parseConfiguredFlowSpec } from "./configuredFlow";
 import {
   hasExecutionPolicy,
@@ -47,6 +48,7 @@ type FlattenState = {
   rawEdges: RawFlowEdge[];
   edges: Array<ConfiguredFlowEdge & { fromQualifiedPath: string; toQualifiedPath: string }>;
   flowsByPath: Record<string, FlowBoundary>;
+  visitLimitRefs: Map<string, NonNullable<ConfiguredFlowNodeRef["visitLimit"]>>;
 };
 
 function joinPath(parts: string[]): string {
@@ -185,6 +187,7 @@ function flattenFlow(params: {
       required: artifact.required ?? true,
       fromQualifiedPath: resolveAcceptedArtifactSource({ artifact, boundary, state: params.state }),
     }));
+    if (nodeRef.visitLimit) params.state.visitLimitRefs.set(nodeQualifiedPath, nodeRef.visitLimit);
     params.state.nodesByPath[nodeQualifiedPath] = {
       qualifiedPath: nodeQualifiedPath,
       localNodeKey: nodeKey,
@@ -311,9 +314,22 @@ function buildRunnerSpec<TInput>(resolved: ResolvedFlowGraph, registry: NodeRegi
         .map((edge) => ({
           to: edge.toQualifiedPath,
           label: edge.label,
-          when: (input) => input.nodeStatus === edge.on,
+          when: (input) =>
+            input.nodeStatus === edge.on &&
+            (edge.verdict === undefined || edgeVerdictMatches(edge.verdict, readNodeVerdict(input.nodePayload))),
         })),
     };
+    // A completed node whose verdict matches none of its verdict edges (and that has no plain `completed` edge)
+    // ends the run cleanly instead of failing the single-match rule.
+    const outgoing = resolved.edges.filter((edge) => edge.fromQualifiedPath === qualifiedPath);
+    const verdictEdges = outgoing.filter((edge) => edge.verdict !== undefined && (edge.on ?? "completed") === "completed");
+    if (verdictEdges.length > 0 && !outgoing.some((edge) => edge.verdict === undefined && (edge.on ?? "completed") === "completed")) {
+      nodes[qualifiedPath]!.edges!.push({
+        to: "done",
+        label: "no verdict match",
+        when: (input) => input.nodeStatus === "completed" && !verdictEdges.some((edge) => edgeVerdictMatches(edge.verdict!, readNodeVerdict(input.nodePayload))),
+      });
+    }
 
     handlers[qualifiedPath] = async ({ working }) =>
       entry.execute({
@@ -354,7 +370,7 @@ export function compileConfiguredFlowSpec<TInput>(params: {
   options?: CompileConfiguredFlowSpecOptions;
 }): CompiledConfiguredFlowSpec<TInput> {
   const flow = parseConfiguredFlowSpec(params.flow);
-  const state: FlattenState = { nodesByPath: {}, rawEdges: [], edges: [], flowsByPath: {} };
+  const state: FlattenState = { nodesByPath: {}, rawEdges: [], edges: [], flowsByPath: {}, visitLimitRefs: new Map() };
   flattenFlow({
     flow,
     flowPath: [flow.flowId],
@@ -375,6 +391,16 @@ export function compileConfiguredFlowSpec<TInput>(params: {
       throw new Error(`Configured flow edge target does not resolve to a node path: ${edge.toQualifiedPath}`);
     }
     state.nodesByPath[edge.fromQualifiedPath]!.outgoing.push(edge);
+  }
+
+  for (const [nodeKey, resolvedNode] of Object.entries(state.nodesByPath)) {
+    const limit = state.visitLimitRefs.get(nodeKey);
+    if (!limit) continue;
+    const boundary = requireBoundary(state, joinPath(resolvedNode.flowPath));
+    resolvedNode.visitLimit = {
+      ...limit,
+      toQualifiedPath: resolveRefAsTarget({ ref: limit.to, boundary, state }),
+    };
   }
 
   const initialNodePath = rootBoundary.initialNodePath;

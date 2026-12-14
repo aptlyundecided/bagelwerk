@@ -15,7 +15,7 @@ Each subdirectory owns one behavior and includes an `about.md` describing its lo
 - `resume/` — opt-in accepted-output resume checks.
 - `results/` — NodeResult validation and synthetic failed run results.
 - `node-run/` — one-Node execution, runtime input construction, artifact observation, acceptance, and sidecar persistence.
-- `traversal/` — run-tree node projection and next-transition resolution.
+- `traversal/` — run-tree node projection (including the node's `verdict`) and next-transition resolution (verdict edges beat plain `on` edges; none matching ends the run).
 - `recovery/` — graph-first unhandled failure resolver integration.
 - `plans/` — whole-flow, prefix, and lanes execution-plan orchestration.
 - `profiles/` — declarative run-profile metadata helpers that compile package-owned recipes into neutral execution plans.

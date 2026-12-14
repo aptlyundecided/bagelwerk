@@ -56,6 +56,7 @@ export function flattenFlow(params: {
       required: artifact.required ?? true,
       fromQualifiedPath: resolveAcceptedArtifactSource({ artifact, boundary, state: params.state }),
     }));
+    if (nodeRef.visitLimit) params.state.visitLimitRefs.set(nodeQualifiedPath, nodeRef.visitLimit);
     params.state.nodesByPath[nodeQualifiedPath] = {
       qualifiedPath: nodeQualifiedPath,
       localNodeKey: nodeKey,

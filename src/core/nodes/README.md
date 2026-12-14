@@ -16,6 +16,10 @@ Canonical **Node** config/runtime surface.
 - `nodeType` is reusable behavior; `nodeId` is configured instance identity.
 - Do not reintroduce retired pre-Flow/Node execution substrates as implementation dependencies.
 
+## Verdicts
+
+A Node that wants to steer branching returns an object payload with a string `verdict` field (for example `clear`, `revise`, `blockers`, `waiting`). Flow edges can match it; see `src/core/flows/README.md`. A Node that returns no verdict is routed by status alone, as before.
+
 ## Generic core Nodes
 
 - `core.timer` (`generic/timer/`) waits for a configured `delayMs` and emits a configured `message`. It is intentionally small and deterministic so Flow runner tests can prove ordering, timing, and parallel scheduling behavior without live providers.

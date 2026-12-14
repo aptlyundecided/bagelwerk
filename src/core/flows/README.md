@@ -60,6 +60,50 @@ A parent Flow may use a child Flow key as an orchestration boundary:
 
 Compilation still produces one flat resolved Node graph. Normal `runConfiguredFlow(...)` execution remains sequential and follows exactly one matching Node edge at a time.
 
+## Verdict branches and per-node limits
+
+Both are plain data in the flow definition, so a viewer can draw them from the JSON.
+
+**Verdict.** A Node declares a verdict by returning an object payload with a string `verdict` field: `{ status: "completed", payload: { verdict: "blockers" } }` (`readNodeVerdict` in `nodes/graph/nodeVerdict.ts`). Nodes with no such field have no verdict and behave exactly as before. An edge may add `verdict: "name"` or `verdict: ["a", "b"]` next to `on`:
+
+```json
+{ "from": "review", "to": "rewrite", "verdict": "revise" }
+```
+
+Routing from a node, deterministic:
+
+1. Candidates are the edges whose `on` equals the node status.
+2. If any candidate names a verdict that matches, only those matching verdict edges are considered.
+3. Otherwise the candidates with no `verdict` are the fallback (an edge with only `on` behaves as it always has).
+4. Exactly one edge must remain; more than one is an error. No edge remaining ends the run cleanly, with no error. That is how a flow parks: a `waiting` verdict with no `waiting` edge stops the run.
+
+The verdict is recorded on the run tree node (`verdict`).
+
+**Per-node routing limit.** A Node ref may set `visitLimit: { "max": 2, "to": "stalled" }`. The Node may be entered at most `max` times in one run; when the graph would route into it again, the run goes to `to` instead and emits a `visit-limit-routed` event (`from`, `limited`, `to`, `max`). This is normal routing and never throws. A `visitLimit` needs loops, so running such a flow without `iteration: { allowCycles: true }` is rejected before anything runs. `to` must be a Node or child Flow of the same Flow (or a qualified path).
+
+**Not the same as the watchdog.** `iteration.maxVisitsPerNode` / `maxNodeVisits` are run-wide limits supplied by the caller that throw when a flow loops when it should not. `visitLimit` is configured per Node in the flow definition and routes. Use a `visitLimit` below the watchdog for expected bounded loops.
+
+Both are enforced by the Flow Runner (`flow-runner/`). Verdict edges are also compiled into the `runNodeGraph` predicates (`when`), where an unmatched verdict on a completed node ends at `done`; `visitLimit` is not enforced by that path. Visit counts are per run: carrying them across a resume is not done yet.
+
+Example (`flow-runner/verdictRouting.test.ts`):
+
+```json
+{
+  "initial": "research",
+  "nodes": {
+    "research": { "nodeId": "research", "visitLimit": { "max": 2, "to": "stalled" } },
+    "review": { "nodeId": "review" },
+    "stalled": { "nodeId": "stalled" },
+    "done": { "nodeId": "done" }
+  },
+  "edges": [
+    { "from": "research", "to": "review" },
+    { "from": "review", "to": "research", "verdict": "revise" },
+    { "from": "review", "to": "done", "verdict": "clear" }
+  ]
+}
+```
+
 ## Parallel child Flow runner
 
 `runConfiguredFlowWithParallelFlows(...)` is the first Flow-level parallel execution seam. It keeps Node contracts intact while allowing configured child Flow boundaries to run concurrently:

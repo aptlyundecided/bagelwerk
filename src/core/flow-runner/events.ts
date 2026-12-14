@@ -37,6 +37,7 @@ export type FlowRunnerEvent = FlowRunnerEventBase & (
   | { type: "unhandled-failure-resolution-start"; flowId: string; sessionId: string; qualifiedNodePath: string; nodeId: string; status: Exclude<FlowRunnerNodeStatus, "completed"> }
   | { type: "unhandled-failure-resolution-complete"; flowId: string; sessionId: string; qualifiedNodePath: string; nodeId: string; disposition: "recovered" | "hard_fail" | "ignored"; status: FlowRunnerNodeStatus; note?: string }
   | { type: "iteration"; flowId: string; sessionId: string; qualifiedNodePath: string; visit: number; maxVisits?: number }
+  | { type: "visit-limit-routed"; flowId: string; sessionId: string; fromQualifiedNodePath: string; limitedQualifiedNodePath: string; toQualifiedNodePath: string; max: number }
   | { type: "lane-start"; flowId: string; sessionId: string; laneId: string; flowPath: string }
   | { type: "lane-complete"; flowId: string; sessionId: string; laneId: string; flowPath: string; status: FlowRunnerNodeStatus }
   | { type: "child-event"; flowId: string; sessionId: string; source: string; event: unknown }
@@ -74,6 +75,8 @@ export function flowRunnerEventLine(event: FlowRunnerEvent): string {
       return `⚕ FAILURE fallback complete ${event.qualifiedNodePath} disposition=${event.disposition} status=${event.status}`;
     case "iteration":
       return `↻ ITERATION ${event.qualifiedNodePath} visit=${event.visit}${event.maxVisits ? `/${event.maxVisits}` : ""}`;
+    case "visit-limit-routed":
+      return `⤼ LIMIT ${event.limitedQualifiedNodePath} reached max=${event.max}; ${event.fromQualifiedNodePath} -> ${event.toQualifiedNodePath}`;
     case "lane-start":
       return `⇉ LANE start ${event.laneId}`;
     case "lane-complete":

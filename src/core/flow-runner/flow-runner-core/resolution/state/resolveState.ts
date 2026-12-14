@@ -1,5 +1,6 @@
 import type {
   ConfiguredFlowEdge,
+  ConfiguredFlowNodeVisitLimit,
   ExecutionPolicy,
   ExecutionPolicySource,
   ResolvedFlowNode,
@@ -31,8 +32,9 @@ export type ResolveState = {
   rawEdges: RawFlowEdge[];
   edges: Array<ConfiguredFlowEdge & { fromQualifiedPath: string; toQualifiedPath: string }>;
   flowsByPath: Record<string, FlowBoundary>;
+  visitLimitRefs: Map<string, ConfiguredFlowNodeVisitLimit>;
 };
 
 export function createResolveState(): ResolveState {
-  return { nodesByPath: {}, rawEdges: [], edges: [], flowsByPath: {} };
+  return { nodesByPath: {}, rawEdges: [], edges: [], flowsByPath: {}, visitLimitRefs: new Map() };
 }

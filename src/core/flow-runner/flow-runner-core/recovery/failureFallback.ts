@@ -27,6 +27,7 @@ export async function resolveUnhandledFailureIfNeeded<TInput>(args: {
     resolvedFlow: args.params.resolvedFlow,
     fromQualifiedPath: args.current,
     status: args.treeNode.status,
+    verdict: args.treeNode.verdict,
     allowedNodePaths: args.allowedNodePaths,
   });
 
@@ -82,6 +83,7 @@ export async function resolveUnhandledFailureIfNeeded<TInput>(args: {
       resolvedFlow: args.params.resolvedFlow,
       fromQualifiedPath: args.current,
       status: args.treeNode.status,
+      verdict: args.treeNode.verdict,
       allowedNodePaths: args.allowedNodePaths,
     });
   }
