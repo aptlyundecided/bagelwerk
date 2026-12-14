@@ -1,6 +1,6 @@
 {
   "name": "bagelwerk",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "description": "Workflow engine for agent-style programs: flows and nodes, verdict branches, per-node visit limits, and loops that can be stopped and resumed. Pre-1.0.",
   "repository": {
     "type": "git",
@@ -32,7 +32,16 @@
   "publishConfig": {
     "access": "public"
   },
-  "keywords": ["workflow", "workflow-engine", "agents", "ai-agents", "orchestration", "flow", "llm", "resume"],
+  "keywords": [
+    "workflow",
+    "workflow-engine",
+    "agents",
+    "ai-agents",
+    "orchestration",
+    "flow",
+    "llm",
+    "resume"
+  ],
   "scripts": {
     "build": "tsc && node scripts/copy-runtime-assets.mjs",
     "build:clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm run build",

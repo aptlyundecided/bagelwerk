@@ -141,3 +141,21 @@ test("a routing limit counts visits across the stop and the resume", async t => 
   assert.equal(runs.draft, 2);
   assert.equal(events.filter(e => e.type === "visit-limit-routed").length, 1);
 });
+
+// End to end, the way the motivating flow uses it: verdict branches (revise / ok / again), a loop, a per-node limit
+// that routes, a stop on `waiting` with no matching edge, and a resume in the same session with new input.
+test("everything together: verdict loop, limit routing, park on waiting, resume with answers", async t => {
+  const { setup, runs, events } = await parkingFixture(t, "again");
+
+  const parked = await runFlowRunnerFlow({ ...setup, input: {} });
+  assert.equal(label(parked.runTree.nodes), "draft>review>draft>review>ask"); // review "revise" looped back once, "ok" reached ask
+  assert.deepEqual(parked.runTree.nodes.map(n => n.verdict), [undefined, "revise", undefined, "ok", "waiting"]);
+  assert.equal(parked.runTree.nodes.at(-1)?.accepted, false);
+  assert.equal(events.filter(e => e.type === "visit-limit-routed").length, 0);
+
+  const resumed = await runFlowRunnerFlow({ ...setup, input: { answers: "more" }, resume: "accepted-only" });
+  assert.equal(label(resumed.runTree.nodes), "draft(skipped)>review(skipped)>draft(skipped)>review(skipped)>ask>stalled");
+  assert.equal(resumed.runTree.nodes.at(-2)?.verdict, "again"); // the answer's verdict chose the loop edge; draft's limit of 2 then routed to stalled
+  assert.deepEqual(runs, { draft: 2, review: 2, ask: 2, stalled: 1 });
+  assert.equal(events.filter(e => e.type === "visit-limit-routed").length, 1);
+});
