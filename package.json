@@ -1,7 +1,7 @@
 {
   "name": "bagelwerk",
   "version": "0.4.9",
-  "description": "Agent workflow engine for developers. Personal tooling for Plan Goblin; unsupported.",
+  "description": "Workflow engine for agent-style programs: flows and nodes, verdict branches, per-node visit limits, and loops that can be stopped and resumed. Pre-1.0.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/aptlyundecided/bagelwerk.git"
@@ -32,7 +32,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "keywords": [],
+  "keywords": ["workflow", "workflow-engine", "agents", "ai-agents", "orchestration", "flow", "llm", "resume"],
   "scripts": {
     "build": "tsc && node scripts/copy-runtime-assets.mjs",
     "build:clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm run build",

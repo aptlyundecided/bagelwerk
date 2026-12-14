@@ -130,7 +130,7 @@ Known credential shapes (`sk-…`, `sk-ant-…`, `ghp_…`, `xox…-`, `AKIA…`
 
 ## Moving to Postgres later
 
-1. Create a database (Infinity Crew's Docker Postgres works) with `pg_trgm`, `ltree` and `pgvector` available; `npm install pg` in bagelwerk.
+1. Create a database (a Docker Postgres works) with `pg_trgm`, `ltree` and `pgvector` available; `npm install pg` in bagelwerk.
 2. `BAGELWERK_RECORDS=postgres://… npm run records -- migrate`.
 3. Move data: `records ingest` from the run-record files (simplest), or `pg_dump` from PGlite via `@electric-sql/pglite-tools` and restore.
 4. Set `BAGELWERK_RECORDS=postgres://…` for every process; stop `records serve`.

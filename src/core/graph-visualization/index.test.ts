@@ -7,7 +7,7 @@ import test from "node:test";
 import { renderMermaidSvg, type MermaidCommandInvocation } from ".";
 
 async function tempDir(name: string): Promise<string> {
-  const dir = path.join(os.tmpdir(), `flowzone-graph-visualization-${name}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  const dir = path.join(os.tmpdir(), `graph-visualization-${name}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   await mkdir(dir, { recursive: true });
   return dir;
 }

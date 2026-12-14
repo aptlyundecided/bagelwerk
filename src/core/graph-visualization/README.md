@@ -1,6 +1,6 @@
 # `src/core/graph-visualization`
 
-Reusable graph rendering utilities for Flowzone surfaces.
+Reusable graph rendering utilities for Flow surfaces.
 
 ## Purpose
 
