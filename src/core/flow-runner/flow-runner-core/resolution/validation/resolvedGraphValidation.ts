@@ -1,4 +1,6 @@
 import type { ResolvedFlowBoundary, ResolvedFlowGraph } from "../../../../flows/config";
+import { resolveRefAsTarget } from "../boundaries/flowBoundaries";
+import { joinPath, requireBoundary } from "../refs/pathRefs";
 import type { ResolveState } from "../state/resolveState";
 
 export function validateAndAttachResolvedEdges(state: ResolveState): void {
@@ -10,6 +12,12 @@ export function validateAndAttachResolvedEdges(state: ResolveState): void {
       throw new Error(`Configured flow edge target does not resolve to a node path: ${edge.toQualifiedPath}`);
     }
     state.nodesByPath[edge.fromQualifiedPath]!.outgoing.push(edge);
+  }
+  for (const [nodePath, node] of Object.entries(state.nodesByPath)) {
+    const limit = state.visitLimitRefs.get(nodePath);
+    if (!limit) continue;
+    const boundary = requireBoundary(state, joinPath(node.flowPath));
+    node.visitLimit = { ...limit, toQualifiedPath: resolveRefAsTarget({ ref: limit.to, boundary, state }) };
   }
 }
 

@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { requireNodeTypeEntry } from "../../../nodes/config";
+import { readNodeVerdict } from "../../../nodes/graph";
 import type { NodeGraphRunResult, NodeResult, NodeRunnerWorkingContext } from "../../../nodes/graph";
 import { createNodeRunner } from "../../../nodes/runner";
 import type { FlowRunnerEvent } from "../../events";
@@ -158,7 +159,8 @@ export async function runFlowRunnerNode<TInput>(params: RunFlowRunnerNodeParams<
   const artifactExistence = artifactExistenceFromExpected(expectedArtifacts, artifactEvents);
 
   const nodeResult = runResult.working.outputsByNodeId[target.node.nodeId];
-  const shouldAccept = (params.acceptance?.mode ?? "auto") === "auto" && nodeResult?.status === "completed";
+  // A `waiting` verdict means the Node is parked for new input, so its result is not accepted: a resume must run it again.
+  const shouldAccept = (params.acceptance?.mode ?? "auto") === "auto" && nodeResult?.status === "completed" && readNodeVerdict(nodeResult.payload) !== "waiting";
   if (shouldAccept) {
     await acceptFlowRunnerNodeRun({
       artifactRoot,

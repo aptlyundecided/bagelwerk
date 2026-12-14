@@ -670,3 +670,31 @@ test("runConfiguredFlowNode executes one targeted node through the configured no
 
   assert.equal(result.working.outputsByNodeId["node.alpha"]?.payload, "node.alpha:alpha");
 });
+
+test("compileConfiguredFlowSpec compiles verdict edges to runtime predicates over the node payload", () => {
+  const registry = createStaticNodeRegistry([
+    { nodeType: "test.echo", validateParams: (value: unknown) => value, execute: async () => ({ status: "completed" as const }) },
+  ]);
+  const dates = { createdAt: "2026-05-15", updatedAt: "2026-05-15" };
+  const nodeLibrary = createStaticFlowNodeLibrary(
+    ["check", "fix", "ship"].map((id) => ({ nodeId: id, nodeType: "test.echo", name: id, description: id, ...dates, params: {} })),
+  );
+  const compiled = compileConfiguredFlowSpec<undefined>({
+    flow: {
+      flowId: "root", name: "Root", ...dates, initial: "check",
+      nodes: { check: { nodeId: "check" }, fix: { nodeId: "fix" }, ship: { nodeId: "ship" } },
+      edges: [{ from: "check", to: "fix", verdict: "revise" }],
+    },
+    nodeLibrary,
+    nodeRegistry: registry,
+  });
+  const edges = compiled.runnerSpec.graph.nodes["root.check"]!.edges!;
+  const input = (verdict?: string) => ({ nodeId: "root.check", attemptCount: 1, nodeStatus: "completed" as const, ...(verdict ? { nodePayload: { verdict } } : {}) });
+  assert.equal(edges.find((edge) => edge.to === "root.fix")!.when(input("revise")), true);
+  assert.equal(edges.find((edge) => edge.to === "root.fix")!.when(input("clear")), false);
+  // Unmatched verdicts fall to the clean end instead of breaking the single-match rule.
+  const fallback = edges.find((edge) => edge.to === "done")!;
+  assert.equal(fallback.when(input("clear")), true);
+  assert.equal(fallback.when(input("revise")), false);
+  assert.equal(compiled.resolved.edges[0]!.verdict, "revise");
+});

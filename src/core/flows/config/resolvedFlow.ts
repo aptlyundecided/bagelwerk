@@ -15,6 +15,8 @@ export type ResolvedFlowNode = {
   node: ConfiguredNodeSpec;
   acceptedArtifacts: ResolvedFlowAcceptedArtifactRef[];
   outgoing: ConfiguredFlowEdge[];
+  /** Per-node routing limit with its target resolved to a qualified Node path. */
+  visitLimit?: { max: number; to: string; toQualifiedPath: string; label?: string };
   executionPolicy?: ExecutionPolicy;
   executionPolicySources?: ExecutionPolicySource[];
 };

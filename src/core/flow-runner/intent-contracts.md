@@ -1,6 +1,6 @@
 # Recovery observations and retained evidence
 
-This contract implements the endorsed Infinity Crew intent records below. These
+This contract implements the endorsed intent records below. These
 are reporting and evidence requirements, not an unsuccessful-outcome taxonomy.
 A Node result (`completed`, `failed`, `timed_out`) remains separate from an action
 (retry, wait, continue) and from the end of a particular run or supervisor attempt.

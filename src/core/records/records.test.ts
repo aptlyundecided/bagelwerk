@@ -343,3 +343,16 @@ test("execution observations are retained and searchable without duplicate forwa
   await store.apply(store.flowEventStatements([{ ownerRunDir: "/runs/__flow__/intent/run-1", ord: 2, event: { ...event, state: "continuing_partial", reason: "Proceed with available source evidence" } }]));
   assert.equal((await store.search({ query: "available source evidence", kinds: ["flow_event"] })).length, 1);
 });
+
+test("latestFlowRunTree returns the run tree of the newest attempt in a session", async (t) => {
+  const store = await memoryStore();
+  t.after(() => store.close());
+  const base = { artifactRoot: "/root", sessionId: "s", flowId: "f" };
+  assert.equal(await store.latestFlowRunTree("/root", "s"), undefined);
+  await store.apply([
+    ...store.flowRunStatements({ ...base, runDir: "/root/s/__flow__/runs/run-001", runTree: { nodes: ["one"] } }),
+    ...store.flowRunStatements({ ...base, runDir: "/root/s/__flow__/runs/run-002", runTree: { nodes: ["two"] } }),
+    ...store.flowRunStatements({ ...base, sessionId: "other", runDir: "/root/other/__flow__/runs/run-009", runTree: { nodes: ["other"] } }),
+  ]);
+  assert.deepEqual(await store.latestFlowRunTree("/root", "s"), { nodes: ["two"] });
+});

@@ -104,6 +104,8 @@ export type FlowRunnerRunTreeNode = {
   qualifiedNodePath: string;
   nodeId: string;
   status: FlowRunnerNodeStatus;
+  /** Verdict the node returned in its result payload, when it returned one. */
+  verdict?: string;
   note?: string;
   runDir: string;
   latestDir: string;

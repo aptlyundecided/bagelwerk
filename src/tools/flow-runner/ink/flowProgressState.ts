@@ -329,6 +329,7 @@ function recentEventFor(event: FlowProgressEvent): FlowProgressRecentEvent {
   if (event.type === "unhandled-failure-resolution-start") return { at: event.at, type: event.type, label: `Failure fallback start ${event.qualifiedNodePath}`, severity: "warning" };
   if (event.type === "unhandled-failure-resolution-complete") return { at: event.at, type: event.type, label: `Failure fallback ${event.qualifiedNodePath} disposition=${event.disposition}`, severity: event.disposition === "recovered" ? "success" : "error" };
   if (event.type === "iteration") return { at: event.at, type: event.type, label: `Iteration ${event.qualifiedNodePath} visit=${event.visit}${event.maxVisits ? `/${event.maxVisits}` : ""}`, severity: "info" };
+  if (event.type === "visit-limit-routed") return { at: event.at, type: event.type, label: `Limit ${event.limitedQualifiedNodePath} max=${event.max} -> ${event.toQualifiedNodePath}`, severity: "warning" };
   return { at: event.at, type: event.type, label: `Child event ${event.source}`, severity: "info" };
 }
 
