@@ -15,3 +15,5 @@ Owns whole-Flow orchestration over resolved Flow graphs.
 
 - Execution-plan names stay neutral: `whole-flow`, `prefix`, `lanes`.
 - This behavior coordinates traversal and node-run behavior; domain-specific modes map in from adapters.
+
+- Resume skips per visit using the earlier run tree (see `../resume/about.md`); visits replayed from it count toward `maxVisitsPerNode` and `visitLimit`.

@@ -471,6 +471,16 @@ export class RecordStore {
     );
   }
 
+  /** The run tree of the newest finished Flow run in a session, or undefined when none was persisted. */
+  async latestFlowRunTree(artifactRoot: string, sessionId: string): Promise<unknown | undefined> {
+    const rows = await this.executor.query<{ run_tree: unknown }>(
+      "SELECT run_tree FROM flow_runs WHERE artifact_root = $1 AND session_id = $2 AND run_tree IS NOT NULL ORDER BY attempt DESC NULLS LAST, updated_at DESC LIMIT 1",
+      [artifactRoot, sessionId],
+    );
+    const tree = rows[0]?.run_tree;
+    return typeof tree === "string" ? JSON.parse(tree) : tree ?? undefined;
+  }
+
   listNodeArtifacts(runDir: string): Promise<NodeArtifactRow[]> {
     return this.executor.query<NodeArtifactRow>(
       "SELECT run_dir, relative_path, artifact_key, label, required, present, canonical_path, sha256, bytes, content_text FROM node_artifacts WHERE run_dir = $1 ORDER BY relative_path",

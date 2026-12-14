@@ -83,7 +83,7 @@ The verdict is recorded on the run tree node (`verdict`).
 
 **Not the same as the watchdog.** `iteration.maxVisitsPerNode` / `maxNodeVisits` are run-wide limits supplied by the caller that throw when a flow loops when it should not. `visitLimit` is configured per Node in the flow definition and routes. Use a `visitLimit` below the watchdog for expected bounded loops.
 
-Both are enforced by the Flow Runner (`flow-runner/`). Verdict edges are also compiled into the `runNodeGraph` predicates (`when`), where an unmatched verdict on a completed node ends at `done`; `visitLimit` is not enforced by that path. Visit counts are per run: carrying them across a resume is not done yet.
+Both are enforced by the Flow Runner (`flow-runner/`). Verdict edges are also compiled into the `runNodeGraph` predicates (`when`), where an unmatched verdict on a completed node ends at `done`; `visitLimit` is not enforced by that path. Visit counts carry across a resume: the resumed run replays the earlier visits (skipping the accepted ones), so a `visitLimit` or `maxVisitsPerNode` counts visits from both runs. See `flow-runner/flow-runner-core/resume/about.md`.
 
 Example (`flow-runner/verdictRouting.test.ts`):
 

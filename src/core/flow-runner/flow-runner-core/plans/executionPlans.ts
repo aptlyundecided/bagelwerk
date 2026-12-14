@@ -7,6 +7,7 @@ import { emitFlowRunnerEvent } from "../events/eventSink";
 import { resolveUnhandledFailureIfNeeded } from "../recovery/failureFallback";
 import { runFlowRunnerMiddlewareHook } from "../middleware/middleware";
 import { runFlowRunnerNode } from "../node-run/nodeRun";
+import { loadPriorVisits, mayResumeSkipVisit, priorVisitVerdict } from "../resume/priorVisits";
 import { acceptedTreeNodeForResume } from "../resume/resume";
 import { nextResolvedNodePath, nodeTreeRecord } from "../traversal/runTree";
 import type { FlowRunnerFlowRunResult, FlowRunnerNodeRunResult, RunResolvedFlowRunnerParams } from "../api/contracts";
@@ -19,6 +20,9 @@ export async function runResolvedFlowRunnerFlow<TInput>(params: RunResolvedFlowR
   const plan = params.executionPlan ?? { kind: "whole-flow" };
   const mode = plan.kind === "prefix" ? "prefix" : plan.kind === "lanes" ? "lanes" : "whole-flow";
   const artifactRoot = path.resolve(params.artifactRoot ?? defaultFlowRunnerArtifactRoot({ flowId: params.resolvedFlow.resolved.rootFlowId }));
+  // Read the earlier visits before beginning this run, which replaces `latest/`.
+  const priorVisits = params.resume === "accepted-only" ? await loadPriorVisits({ artifactRoot, sessionId: params.sessionId }) : undefined;
+  const runVisitsByNode = new Map<string, number>();
   const record = await beginFlowRunnerFlowRun({ artifactRoot, sessionId: params.sessionId, flowId: params.resolvedFlow.resolved.rootFlowId });
   const startedAt = new Date().toISOString();
   const events: FlowRunnerEvent[] = [];
@@ -39,8 +43,13 @@ export async function runResolvedFlowRunnerFlow<TInput>(params: RunResolvedFlowR
   const lanes: FlowRunnerRunTree["lanes"] = [];
 
   async function runAndRecord(qualifiedNodePath: string): Promise<FlowRunnerRunTreeNode> {
+    const visit = (runVisitsByNode.get(qualifiedNodePath) ?? 0) + 1;
+    runVisitsByNode.set(qualifiedNodePath, visit);
     if (params.resume === "accepted-only") {
-      const resumed = await acceptedTreeNodeForResume({ artifactRoot, sessionId: params.sessionId, resolvedFlow: params.resolvedFlow, nodeRegistry: params.nodeRegistry, qualifiedNodePath });
+      const resumedBase = await acceptedTreeNodeForResume({ artifactRoot, sessionId: params.sessionId, resolvedFlow: params.resolvedFlow, nodeRegistry: params.nodeRegistry, qualifiedNodePath });
+      const resumed = resumedBase && mayResumeSkipVisit(priorVisits, qualifiedNodePath, visit)
+        ? { ...resumedBase, ...(priorVisitVerdict(priorVisits, qualifiedNodePath, visit) ? { verdict: priorVisitVerdict(priorVisits, qualifiedNodePath, visit) } : {}) }
+        : undefined;
       if (resumed) {
         treeNodes.push(resumed);
         forwardEvent({
